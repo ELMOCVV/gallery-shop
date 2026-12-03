@@ -8,7 +8,7 @@ from .models import Admin, Category, Frame, Option, OptionValue, Product, Produc
 
 DEFAULT_SETTINGS = {
     "shop_name": "Woopikse Gallery",
-    "tagline": "Картины по мотивам любимых фильмов",
+    "tagline": "",
     "manager": "",  # пусто = берём MANAGER_USERNAME из переменных
     "about": "Печатаем на холсте и бумаге, натягиваем на подрамник, оформляем в рамки. Доставка по Украине.",
     "links": [

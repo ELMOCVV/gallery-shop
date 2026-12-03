@@ -19,8 +19,9 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 
 /* шапка */
 .top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between;
-  padding: 12px 16px 10px; background: linear-gradient(var(--bg) 70%, rgba(15,14,13,0.0)); }
+  padding: 12px 16px 10px; margin-bottom: 8px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .brand-name { font-family: 'Cormorant Garamond', Georgia, serif; font-size: 25px; font-weight: 700; letter-spacing: .02em; color: var(--gold); line-height: 1; }
+.brand-tag:empty { display: none; }
 .brand-tag { font-size: 12px; color: var(--muted); margin-top: 3px; }
 .top-actions { display: flex; gap: 4px; }
 .icon-btn { width: 40px; height: 40px; border-radius: 50%; border: 0; background: transparent; display: grid; place-items: center; color: var(--text); }
@@ -75,7 +76,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 /* карточка товара */
 .sheet { position: fixed; inset: 0; z-index: 50; background: var(--bg); overflow-y: auto; overscroll-behavior: contain;
   animation: sheetIn .28s cubic-bezier(.2,.8,.2,1) both; padding-bottom: calc(96px + var(--safe-b)); }
-@keyframes sheetIn { from { transform: translateY(24px); opacity: 0; } }
+@keyframes sheetIn { from { opacity: 0; } }  /* без transform: иначе ломается position:fixed внутри */
 .stage { position: relative; height: min(64vh, 460px); background:
   radial-gradient(ellipse at 50% 30%, #f6f2ea 0%, var(--wall) 55%, #cfc6b6 100%); overflow: hidden; }
 .stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 9%; background: linear-gradient(#b9ad99, #a99c86); box-shadow: 0 -1px 0 rgba(255,255,255,.5); }

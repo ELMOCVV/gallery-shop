@@ -164,11 +164,13 @@
   function openSheet(id) {
     $(id).hidden = false; $(id).scrollTop = 0;
     openSheets.push(id);
+    if (id === 'product') $('buybar').hidden = false;
     document.body.style.overflow = 'hidden';
     if (tg) tg.BackButton.show();
   }
   function closeSheet(id) {
     $(id).hidden = true;
+    if (id === 'product') $('buybar').hidden = true;
     const i = openSheets.indexOf(id); if (i >= 0) openSheets.splice(i, 1);
     if (!openSheets.length) { document.body.style.overflow = ''; if (tg) tg.BackButton.hide(); }
   }
