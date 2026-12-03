@@ -1,0 +1,335 @@
+/* Общий код витрины и админки:
+ *  - Shop.*   — выбор опций и расчёт цены (повторяет app/logic.py)
+ *  - Mockup.* — живое превью: картина + рамка/подрамник рисуются на canvas прямо в телефоне
+ */
+(function (global) {
+  'use strict';
+
+  // ======================= ЛОГИКА ОПЦИЙ И ЦЕНЫ =======================
+  const Shop = {
+    /** Опции товара, видимые при текущем выборе: [{option, values}] */
+    visible(type, product, sel) {
+      const enabled = new Set(product.enabled_values || []);
+      const chosen = new Set();
+      const out = [];
+      for (const o of type.options) {
+        const values = o.values.filter(v => enabled.has(v.id));
+        if (!values.length) continue;
+        if (o.visible_if_value_id && !chosen.has(o.visible_if_value_id)) continue;
+        out.push({ option: o, values });
+        if (sel[o.id] != null) chosen.add(sel[o.id]);
+      }
+      return out;
+    },
+
+    /** Цена выбранной комбинации или null, если такой вариант не продаётся */
+    price(type, product, sel) {
+      const keyIds = [];
+      let delta = 0;
+      for (const { option, values } of Shop.visible(type, product, sel)) {
+        const v = values.find(x => x.id === sel[option.id]);
+        if (!v) return null;
+        if (option.affects_price) keyIds.push(v.id); else delta += v.price_delta || 0;
+      }
+      const base = (product.prices || {})[keyIds.sort((a, b) => a - b).join('-')];
+      return base ? Number(base) + delta : null;
+    },
+
+    /** Все продаваемые комбинации (их немного — перебираем) */
+    combos(type, product) {
+      const res = [];
+      const walk = (i, sel) => {
+        const vis = Shop.visible(type, product, sel);
+        const next = vis.find(x => sel[x.option.id] == null);
+        if (!next) { const p = Shop.price(type, product, sel); if (p) res.push({ sel: { ...sel }, price: p }); return; }
+        for (const v of next.values) walk(i + 1, { ...sel, [next.option.id]: v.id });
+      };
+      walk(0, {});
+      return res;
+    },
+
+    /** Лучший рабочий вариант: обязательно с `fixed` значениями, максимально похожий на текущий выбор */
+    nearest(type, product, current, fixed = {}) {
+      let best = null, bestScore = -1;
+      for (const c of Shop.combos(type, product)) {
+        if (Object.entries(fixed).some(([k, v]) => c.sel[k] !== v)) continue;
+        let score = 0;
+        for (const [k, v] of Object.entries(current)) if (c.sel[k] === v) score++;
+        if (score > bestScore) { best = c; bestScore = score; }
+      }
+      return best;
+    },
+
+    /** Начальный выбор: самый дешёвый вариант */
+    initial(type, product) {
+      const all = Shop.combos(type, product);
+      all.sort((a, b) => a.price - b.price);
+      return all[0] || null;
+    },
+
+    /** Значение доступно, если есть хоть одна продаваемая комбинация с ним */
+    availableValues(type, product) {
+      const s = new Set();
+      for (const c of Shop.combos(type, product)) Object.values(c.sel).forEach(v => s.add(v));
+      return s;
+    },
+
+    /** Что рисовать: размер, рамка, основа */
+    renderParams(type, product, sel, frames) {
+      let size = null, frame = null;
+      for (const { option, values } of Shop.visible(type, product, sel)) {
+        const v = values.find(x => x.id === sel[option.id]);
+        if (!v) continue;
+        if (option.kind === 'size' && v.width_cm && v.height_cm) size = v;
+        if (option.kind === 'frame' && v.frame_id) frame = frames.find(f => f.id === v.frame_id) || null;
+      }
+      return { base: type.base || 'canvas', size, frame };
+    },
+  };
+
+  // ======================= ПРЕВЬЮ =======================
+  const texCache = new Map();
+  function loadImage(url) {
+    if (!url) return Promise.resolve(null);
+    if (texCache.has(url)) return texCache.get(url);
+    const p = new Promise(res => {
+      const im = new Image();
+      im.crossOrigin = 'anonymous';
+      im.onload = () => res(im);
+      im.onerror = () => res(null);
+      im.src = url;
+    });
+    texCache.set(url, p);
+    return p;
+  }
+
+  let canvasGrain = null;
+  function grainPattern(ctx) {
+    if (canvasGrain) return ctx.createPattern(canvasGrain, 'repeat');
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const d = g.createImageData(64, 64);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+      const i = (y * 64 + x) * 4;
+      const weave = ((x % 2) ^ (y % 2)) ? 18 : -18;   // переплетение холста
+      const n = weave + (Math.random() * 30 - 15);
+      d.data[i] = d.data[i + 1] = d.data[i + 2] = 128 + n;
+      d.data[i + 3] = 255;
+    }
+    g.putImageData(d, 0, 0);
+    canvasGrain = c;
+    return ctx.createPattern(c, 'repeat');
+  }
+
+  /** Ориентация: размер «70×50» поворачиваем под картинку */
+  function orient(size, img) {
+    const a = size ? +size.width_cm : img.width, b = size ? +size.height_cm : img.height;
+    const L = Math.max(a, b), S = Math.min(a, b);
+    return img.width >= img.height ? [L, S] : [S, L];
+  }
+
+  /** Лицевая сторона (рамка + картина) в отдельный canvas. px — пикселей на см. */
+  function drawFront(img, p, pxPerCm, tex) {
+    const [Wcm, Hcm] = orient(p.size, img);
+    const f = p.frame;
+    const fw = f ? (+f.width_cm || 0) * pxPerCm : 0;
+    const mat = f ? (+f.mat_cm || 0) * pxPerCm : 0;
+    const aw = Wcm * pxPerCm, ah = Hcm * pxPerCm;
+    const OW = Math.round(aw + 2 * (fw + mat)), OH = Math.round(ah + 2 * (fw + mat));
+    const c = document.createElement('canvas');
+    c.width = OW; c.height = OH;
+    const ctx = c.getContext('2d');
+    const ax = fw + mat, ay = fw + mat;
+
+    // паспарту
+    if (mat > 0) { ctx.fillStyle = '#f3f0e8'; ctx.fillRect(fw, fw, OW - 2 * fw, OH - 2 * fw); }
+
+    // картина: заполняем формат с обрезкой краёв (cover)
+    const r = Math.max(aw / img.width, ah / img.height);
+    const sw = aw / r, sh = ah / r;
+    ctx.drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, ax, ay, aw, ah);
+
+    if (p.base === 'canvas') { // фактура холста
+      ctx.save();
+      ctx.globalAlpha = 0.10;
+      ctx.globalCompositeOperation = 'overlay';
+      ctx.fillStyle = grainPattern(ctx);
+      ctx.fillRect(ax, ay, aw, ah);
+      ctx.restore();
+    }
+
+    if (f) {
+      // тень от рамки на картину
+      const sh2 = Math.max(4, fw * 0.35);
+      const shade = (x0, y0, x1, y1, rx, ry, rw, rh) => {
+        const g = ctx.createLinearGradient(x0, y0, x1, y1);
+        g.addColorStop(0, 'rgba(0,0,0,0.38)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh);
+      };
+      shade(0, fw, 0, fw + sh2, fw, fw, OW - 2 * fw, sh2);
+      shade(fw, 0, fw + sh2, 0, fw, fw, sh2, OH - 2 * fw);
+      shade(0, OH - fw, 0, OH - fw - sh2 * 0.5, fw, OH - fw - sh2 * 0.5, OW - 2 * fw, sh2 * 0.5);
+
+      if (f.glass) { // блик стекла / акрила
+        ctx.save();
+        ctx.beginPath(); ctx.rect(fw, fw, OW - 2 * fw, OH - 2 * fw); ctx.clip();
+        const g = ctx.createLinearGradient(0, 0, OW, OH);
+        g.addColorStop(0.0, 'rgba(255,255,255,0.00)');
+        g.addColorStop(0.28, 'rgba(255,255,255,0.00)');
+        g.addColorStop(0.36, 'rgba(255,255,255,0.11)');
+        g.addColorStop(0.44, 'rgba(255,255,255,0.03)');
+        g.addColorStop(0.62, 'rgba(255,255,255,0.00)');
+        g.addColorStop(0.70, 'rgba(255,255,255,0.08)');
+        g.addColorStop(0.74, 'rgba(255,255,255,0.00)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, OW, OH);
+        ctx.restore();
+      }
+      drawFrame(ctx, OW, OH, fw, f, tex);
+    } else if (p.base === 'canvas') {
+      // край подрамника: лёгкий объём
+      const g = ctx.createLinearGradient(0, 0, OW, 0);
+      g.addColorStop(0, 'rgba(255,255,255,0.10)'); g.addColorStop(0.03, 'rgba(255,255,255,0)');
+      g.addColorStop(0.97, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.18)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, OW, OH);
+    }
+    return { c, OW, OH, fw, Wcm, Hcm };
+  }
+
+  /** Рамка: 4 стороны с запилом под 45°, текстура тянется вдоль стороны */
+  function drawFrame(ctx, OW, OH, fw, f, tex) {
+    const light = ['rgba(255,255,255,0.10)', 'rgba(0,0,0,0.10)', 'rgba(0,0,0,0.24)', 'rgba(255,255,255,0.03)'];
+    for (let k = 0; k < 4; k++) {
+      const A = k % 2 ? OH : OW, B = k % 2 ? OW : OH;
+      ctx.save();
+      ctx.translate(OW / 2, OH / 2);
+      ctx.rotate(k * Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(-A / 2, -B / 2); ctx.lineTo(A / 2, -B / 2);
+      ctx.lineTo(A / 2 - fw, -B / 2 + fw); ctx.lineTo(-A / 2 + fw, -B / 2 + fw);
+      ctx.closePath();
+      ctx.clip();
+      if (tex) {
+        const tw = tex.width * (fw / tex.height);
+        for (let x = -A / 2; x < A / 2; x += tw) ctx.drawImage(tex, x, -B / 2, tw + 1, fw);
+      } else {
+        ctx.fillStyle = f.color || '#222';
+        ctx.fillRect(-A / 2, -B / 2, A, fw);
+        const g = ctx.createLinearGradient(0, -B / 2, 0, -B / 2 + fw); // объём профиля
+        g.addColorStop(0, 'rgba(0,0,0,0.25)'); g.addColorStop(0.15, 'rgba(255,255,255,0.12)');
+        g.addColorStop(0.7, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.3)');
+        ctx.fillStyle = g; ctx.fillRect(-A / 2, -B / 2, A, fw);
+      }
+      ctx.fillStyle = light[k];
+      ctx.fillRect(-A / 2, -B / 2, A, fw);
+      ctx.restore();
+    }
+    // тонкие линии запила
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    [[0, 0, fw, fw], [OW, 0, OW - fw, fw], [0, OH, fw, OH - fw], [OW, OH, OW - fw, OH - fw]]
+      .forEach(([a, b, c2, d]) => { ctx.moveTo(a, b); ctx.lineTo(c2, d); });
+    ctx.stroke();
+  }
+
+  /** Боковая грань (для вида в наклоне): у холста — завёрнутый край картины, у рамки — торец */
+  function sideStrip(img, p, front, depthPx, tex) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(2, Math.round(depthPx)); c.height = front.OH;
+    const ctx = c.getContext('2d');
+    if (p.frame) {
+      if (tex) ctx.drawImage(tex, 0, 0, tex.width, Math.max(2, tex.height * 0.08), 0, 0, c.width, c.height);
+      else { ctx.fillStyle = p.frame.color || '#222'; ctx.fillRect(0, 0, c.width, c.height); }
+    } else {
+      // край картины, завёрнутый на подрамник (столбец 0 — у лицевой стороны)
+      ctx.drawImage(front.c, 0, 0, c.width, front.OH, 0, 0, c.width, c.height);
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.fillRect(0, 0, c.width, c.height);
+    return c;
+  }
+
+  /**
+   * Нарисовать превью в canvas.
+   * opts: {img, base, size, frame, maxCm, tilt}
+   *   maxCm — самая большая сторона среди размеров товара: так разные размеры видны в масштабе
+   */
+  async function render(canvas, opts) {
+    const img = opts.img;
+    if (!img) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+
+    const tex = opts.frame && opts.frame.kind === 'texture' ? await loadImage(opts.frame.texture_url) : null;
+    const [Wcm, Hcm] = orient(opts.size, img);
+    const fwcm = opts.frame ? (+opts.frame.width_cm || 0) + (+opts.frame.mat_cm || 0) : 0;
+    const ref = Math.max(opts.maxCm || 0, Math.max(Wcm, Hcm)) + 2 * (opts.maxFrameCm || fwcm);
+    const box = Math.min(cw, ch) * (opts.tilt ? 0.74 : 0.82);
+    const pxPerCm = box / ref;
+    const front = drawFront(img, opts, pxPerCm * dpr, tex);
+    const OW = front.OW / dpr, OH = front.OH / dpr;
+    const cx = cw / 2, cy = ch / 2 - ch * 0.02;
+
+    if (!opts.tilt) {
+      ctx.save(); // тень на стене
+      ctx.shadowColor = 'rgba(30,20,10,0.42)';
+      ctx.shadowBlur = Math.max(10, OW * 0.06);
+      ctx.shadowOffsetY = Math.max(6, OW * 0.025);
+      ctx.shadowOffsetX = Math.max(2, OW * 0.008);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(cx - OW / 2, cy - OH / 2, OW, OH);
+      ctx.restore();
+      ctx.drawImage(front.c, cx - OW / 2, cy - OH / 2, OW, OH);
+      return;
+    }
+
+    // ----- вид в наклоне: честная перспектива полосками -----
+    const theta = 26 * Math.PI / 180, cos = Math.cos(theta), sin = Math.sin(theta);
+    const focal = Math.max(OW, OH) * 2.4;
+    const depthCm = opts.frame ? Math.max(2.5, +opts.frame.width_cm * 0.6) : 3.5;
+    const depth = depthCm * pxPerCm;
+    const proj = (x, z0) => {               // поворот вокруг вертикальной оси + перспектива
+      const xr = x * cos - z0 * sin, zr = x * sin + z0 * cos;
+      const s = focal / (focal + zr);
+      return { X: cx + xr * s, s };
+    };
+    const side = sideStrip(img, opts, front, depth * dpr, tex);
+
+    // тень
+    const l = proj(-OW / 2, 0), r = proj(OW / 2, 0);
+    ctx.save();
+    ctx.filter = `blur(${Math.max(8, OW * 0.05)}px)`;
+    ctx.fillStyle = 'rgba(30,20,10,0.35)';
+    ctx.beginPath();
+    ctx.moveTo(l.X + 10, cy - OH * l.s / 2 + 14); ctx.lineTo(r.X + 18, cy - OH * r.s / 2 + 16);
+    ctx.lineTo(r.X + 18, cy + OH * r.s / 2 + 22); ctx.lineTo(l.X + 10, cy + OH * l.s / 2 + 20);
+    ctx.fill();
+    ctx.restore();
+
+    const strips = 220;
+    // боковая грань (слева — ближе к зрителю)
+    for (let i = 0; i < 40; i++) {
+      const t0 = i / 40, t1 = (i + 1) / 40;
+      const a = proj(-OW / 2, depth * t1), b = proj(-OW / 2, depth * t0);
+      const h = OH * (a.s + b.s) / 2;
+      ctx.drawImage(side, side.width * t0, 0, Math.max(1, side.width / 40), side.height,
+        a.X, cy - h / 2, Math.max(0.6, b.X - a.X + 0.6), h);
+    }
+    // лицевая сторона
+    for (let i = 0; i < strips; i++) {
+      const x0 = -OW / 2 + OW * i / strips, x1 = -OW / 2 + OW * (i + 1) / strips;
+      const a = proj(x0, 0), b = proj(x1, 0);
+      const h = OH * (a.s + b.s) / 2;
+      ctx.drawImage(front.c, front.OW * i / strips, 0, front.OW / strips, front.OH,
+        a.X, cy - h / 2, b.X - a.X + 0.7, h);
+    }
+  }
+
+  global.Shop = Shop;
+  global.Mockup = { render, loadImage, orient };
+})(window);

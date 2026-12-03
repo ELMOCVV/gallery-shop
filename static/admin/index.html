@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Админка витрины</title>
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <!-- вход -->
+  <div class="login" id="login" hidden>
+    <div class="login-card">
+      <h1>Админка витрины</h1>
+      <p>Вход через Telegram. Пускает только аккаунты из списка админов.</p>
+      <div id="tgWidget"></div>
+      <button class="btn" id="devLogin" hidden>Войти (локальный режим)</button>
+      <p class="err" id="loginErr"></p>
+      <p class="hint">Если кнопка не появилась: в @BotFather выполните <code>/setdomain</code> и укажите домен сайта.
+        Или откройте витрину в Telegram и нажмите ⚙️.</p>
+    </div>
+  </div>
+
+  <div class="layout" id="appRoot" hidden>
+    <aside class="side">
+      <div class="logo" id="logo">Витрина</div>
+      <nav id="nav">
+        <a data-sec="products" class="on">🖼 Товары</a>
+        <a data-sec="categories">🗂 Категории</a>
+        <a data-sec="types">⚙️ Типы и опции</a>
+        <a data-sec="frames">🪟 Рамки</a>
+        <a data-sec="promos">🔥 Акции</a>
+        <a data-sec="orders">🛒 Заказы</a>
+        <a data-sec="settings">🔧 Настройки</a>
+        <a data-sec="admins">👤 Админы</a>
+      </nav>
+      <div class="side-foot">
+        <a href="/app/" target="_blank">Открыть витрину ↗</a>
+        <a id="logout">Выйти</a>
+      </div>
+    </aside>
+    <main class="main" id="main"></main>
+  </div>
+
+  <div class="modal" id="modal" hidden><div class="modal-box" id="modalBox"></div></div>
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="/shared/render.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

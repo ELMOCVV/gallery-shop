@@ -1,0 +1,129 @@
+"""Модели. Всё, что видит покупатель, настраивается из админки — в коде ничего не зашито.
+
+Тип товара (Холст, Постер…) → у типа опции (Размер, Версия, Рамка…) → у опции значения.
+Опция может появляться только при выбранном значении другой опции (Рамка — только у Премиум).
+Опции с affects_price образуют комбинацию, на которую в товаре задаётся цена;
+остальные опции могут давать доплату (price_delta).
+"""
+from datetime import datetime
+
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .db import Base
+
+
+class Category(Base):
+    __tablename__ = "categories"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Frame(Base):
+    """Шаблон рамки: цвет или текстура (полоса профиля багета), ширина в см, стекло."""
+    __tablename__ = "frames"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(20), default="color")   # color | texture
+    color: Mapped[str] = mapped_column(String(20), default="#1a1a1a")
+    texture_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    width_cm: Mapped[float] = mapped_column(Float, default=2.0)
+    mat_cm: Mapped[float] = mapped_column(Float, default=0.0)        # паспарту
+    glass: Mapped[bool] = mapped_column(Boolean, default=False)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ProductType(Base):
+    __tablename__ = "product_types"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text, default="")
+    base: Mapped[str] = mapped_column(String(20), default="canvas")  # canvas | poster — как рисовать основу
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Option(Base):
+    __tablename__ = "options"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    type_id: Mapped[int] = mapped_column(ForeignKey("product_types.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(20), default="choice")  # size | choice | frame
+    affects_price: Mapped[bool] = mapped_column(Boolean, default=False)
+    visible_if_value_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class OptionValue(Base):
+    __tablename__ = "option_values"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    option_id: Mapped[int] = mapped_column(ForeignKey("options.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text, default="")
+    width_cm: Mapped[float | None] = mapped_column(Float, nullable=True)   # для размера
+    height_cm: Mapped[float | None] = mapped_column(Float, nullable=True)
+    frame_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # для рамки
+    price_delta: Mapped[int] = mapped_column(Integer, default=0)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Product(Base):
+    __tablename__ = "products"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    type_id: Mapped[int | None] = mapped_column(ForeignKey("product_types.id", ondelete="SET NULL"), nullable=True)
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
+    image_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    large_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    thumb_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    image_w: Mapped[int] = mapped_column(Integer, default=0)
+    image_h: Mapped[int] = mapped_column(Integer, default=0)
+    photos: Mapped[list] = mapped_column(JSON, default=list)          # реальные фото: [{"key":..., "thumb":...}]
+    enabled_values: Mapped[list] = mapped_column(JSON, default=list)  # id значений, отмеченных галочками
+    prices: Mapped[dict] = mapped_column(JSON, default=dict)          # {"12-34": 1500}
+    badges: Mapped[list] = mapped_column(JSON, default=list)          # ["Хит", "Новинка"]
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class Promo(Base):
+    __tablename__ = "promos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(200))
+    text: Mapped[str] = mapped_column(Text, default="")
+    image_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    link_type: Mapped[str] = mapped_column(String(20), default="none")  # none | category | product | url
+    link_value: Mapped[str] = mapped_column(String(300), default="")
+    starts_at: Mapped[str] = mapped_column(String(10), default="")     # YYYY-MM-DD, пусто = без ограничения
+    ends_at: Mapped[str] = mapped_column(String(10), default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[dict | list | str | None] = mapped_column(JSON, nullable=True)
+
+
+class Admin(Base):
+    __tablename__ = "admins"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    telegram_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    username: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    notify: Mapped[bool] = mapped_column(Boolean, default=True)       # получать копии заказов
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    product_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    customer: Mapped[dict] = mapped_column(JSON, default=dict)
+    text: Mapped[str] = mapped_column(Text, default="")
+    price: Mapped[int] = mapped_column(Integer, default=0)

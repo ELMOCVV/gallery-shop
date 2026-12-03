@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>Галерея</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <div class="brand-name" id="shopName">Галерея</div>
+      <div class="brand-tag" id="shopTag"></div>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn" id="btnSearch" aria-label="Поиск">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      </button>
+      <button class="icon-btn" id="btnAbout" aria-label="О нас">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
+      </button>
+      <button class="icon-btn" id="btnAdmin" aria-label="Админка" hidden>
+        <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="searchbar" id="searchBar" hidden>
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="searchInput" type="search" placeholder="Название фильма или картины" autocomplete="off">
+    <button id="searchClose" class="link-btn">Отмена</button>
+  </div>
+
+  <div id="promo"></div>
+  <nav class="chips" id="cats"></nav>
+  <nav class="chips sub" id="subcats"></nav>
+
+  <main class="grid" id="grid"></main>
+  <div class="empty" id="empty" hidden>Ничего не нашлось</div>
+
+  <!-- карточка товара -->
+  <section class="sheet" id="product" hidden>
+    <div class="stage" id="stage">
+      <canvas id="mock"></canvas>
+      <img id="photoView" alt="" hidden>
+      <button class="close-btn" id="productClose" aria-label="Закрыть">✕</button>
+      <div class="view-switch" id="viewSwitch">
+        <button data-view="front" class="on">Прямо</button>
+        <button data-view="tilt">В наклоне</button>
+      </div>
+      <div class="dim-label" id="dimLabel"></div>
+    </div>
+    <div class="photos" id="photos"></div>
+    <div class="info">
+      <div class="badges" id="pBadges"></div>
+      <h1 id="pTitle"></h1>
+      <div class="ptype" id="pType"></div>
+      <div id="pOptions"></div>
+      <p class="pdesc" id="pDesc"></p>
+    </div>
+    <div class="buybar">
+      <div class="price-box">
+        <div class="price" id="pPrice"></div>
+        <div class="price-note" id="pNote"></div>
+      </div>
+      <button class="buy" id="buyBtn">Заказать</button>
+    </div>
+  </section>
+
+  <!-- о нас -->
+  <section class="sheet about" id="about" hidden>
+    <button class="close-btn" id="aboutClose" aria-label="Закрыть">✕</button>
+    <h2 id="aboutTitle"></h2>
+    <p id="aboutText"></p>
+    <div class="links" id="aboutLinks"></div>
+    <button class="buy ghost" id="aboutManager">Написать менеджеру</button>
+  </section>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="/shared/render.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

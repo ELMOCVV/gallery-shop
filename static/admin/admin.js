@@ -1,0 +1,613 @@
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const TOKEN_KEY = 'adm_token';
+  let D = null;            // все данные админки
+  let section = 'products';
+
+  // ---------------- утилиты ----------------
+  const token = {
+    get() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return token.mem || ''; } },
+    set(v) { token.mem = v; try { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); } catch (e) { } },
+  };
+  async function api(method, path, body) {
+    const r = await fetch(path, {
+      method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token.get() },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (r.status === 401) { showLogin(); throw new Error('Нужно войти'); }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || 'Ошибка ' + r.status);
+    return d;
+  }
+  async function upload(kind, file) {
+    const fd = new FormData(); fd.append('file', file);
+    const r = await fetch('/api/admin-upload/' + kind, { method: 'POST', headers: { Authorization: 'Bearer ' + token.get() }, body: fd });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || 'Не удалось загрузить');
+    return d;
+  }
+  function toast(m) { const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2500); }
+  const fail = e => toast('⚠️ ' + (e.message || e));
+  function fields(root) {
+    const o = {};
+    root.querySelectorAll('[data-f]').forEach(el => {
+      const k = el.dataset.f;
+      if (el.type === 'checkbox') o[k] = el.checked;
+      else if (el.type === 'number') o[k] = el.value === '' ? null : Number(el.value);
+      else if (el.dataset.int !== undefined) o[k] = el.value === '' ? null : Number(el.value);
+      else o[k] = el.value;
+    });
+    return o;
+  }
+  const opt = (v, label, cur) => `<option value="${esc(v)}" ${String(v) === String(cur ?? '') ? 'selected' : ''}>${esc(label)}</option>`;
+  const allValues = () => D.types.flatMap(t => t.options.flatMap(o => o.values.map(v => ({ ...v, option: o, type: t }))));
+  const catName = id => { const c = D.categories.find(x => x.id === id); if (!c) return '—'; const p = D.categories.find(x => x.id === c.parent_id); return p ? `${p.name} › ${c.name}` : c.name; };
+  function catOptions(cur, allowEmpty = true, excludeId = null) {
+    const tops = D.categories.filter(c => !c.parent_id);
+    let h = allowEmpty ? opt('', '— без категории —', cur) : '';
+    for (const t of tops) {
+      if (t.id === excludeId) continue;
+      h += opt(t.id, t.name, cur);
+      for (const c of D.categories.filter(x => x.parent_id === t.id)) if (c.id !== excludeId) h += opt(c.id, '   › ' + c.name, cur);
+    }
+    return h;
+  }
+  function openModal(html) { $('modalBox').innerHTML = html; $('modal').hidden = false; document.body.style.overflow = 'hidden'; }
+  function closeModal() { $('modal').hidden = true; $('modalBox').innerHTML = ''; document.body.style.overflow = ''; }
+  $('modal').addEventListener('mousedown', e => { if (e.target === $('modal') && confirm('Закрыть без сохранения?')) closeModal(); });
+
+  // ---------------- вход ----------------
+  async function showLogin() {
+    $('appRoot').hidden = true; $('login').hidden = false;
+    const cfg = await (await fetch('/api/admin/config')).json().catch(() => ({}));
+    $('devLogin').hidden = !cfg.dev_login;
+    if (cfg.bot_username && !$('tgWidget').children.length) {
+      const s = document.createElement('script');
+      s.src = 'https://telegram.org/js/telegram-widget.js?22';
+      s.dataset.telegramLogin = cfg.bot_username;
+      s.dataset.size = 'large';
+      s.dataset.radius = '10';
+      s.dataset.onauth = 'onTelegramAuth(user)';
+      s.dataset.requestAccess = 'write';
+      $('tgWidget').appendChild(s);
+    } else if (!cfg.bot_username) $('loginErr').textContent = 'Бот не настроен: задайте BOT_TOKEN.';
+  }
+  window.onTelegramAuth = async user => {
+    try {
+      const r = await fetch('/api/admin/login/widget', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(user) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail);
+      token.set(d.token); start();
+    } catch (e) { $('loginErr').textContent = e.message || 'Не удалось войти'; }
+  };
+  $('devLogin').onclick = async () => { const d = await (await fetch('/api/admin/login/dev', { method: 'POST' })).json(); token.set(d.token); start(); };
+  $('logout').onclick = () => { token.set(''); showLogin(); };
+
+  async function start() {
+    const m = /#t=([^&]+)/.exec(location.hash);
+    if (m) { token.set(decodeURIComponent(m[1])); history.replaceState(null, '', location.pathname); }
+    if (!token.get()) return showLogin();
+    try { await reload(); } catch (e) { return; }
+    $('login').hidden = true; $('appRoot').hidden = false;
+  }
+  async function reload() {
+    D = await api('GET', '/api/admin/data');
+    $('logo').textContent = D.settings.shop_name || 'Витрина';
+    render();
+  }
+
+  // ---------------- навигация ----------------
+  $('nav').onclick = e => {
+    const a = e.target.closest('a'); if (!a) return;
+    section = a.dataset.sec;
+    document.querySelectorAll('#nav a').forEach(x => x.classList.toggle('on', x === a));
+    render();
+  };
+  const SECTIONS = {};
+  function render() { $('main').innerHTML = SECTIONS[section](); afterRender[section] && afterRender[section](); }
+  const afterRender = {};
+
+  // ---------------- общие действия строк: сохранить / удалить / добавить ----------------
+  $('main').addEventListener('click', async e => {
+    const b = e.target.closest('[data-save],[data-del],[data-add]');
+    if (!b) return;
+    const rowEl = b.closest('[data-row]');
+    try {
+      if (b.dataset.save) {
+        const [ent, id] = b.dataset.save.split(':');
+        await api('PUT', `/api/admin/${ent}/${id}`, fields(rowEl));
+        toast('Сохранено'); await reload();
+      } else if (b.dataset.del) {
+        const [ent, id] = b.dataset.del.split(':');
+        if (!confirm(b.dataset.confirm || 'Удалить?')) return;
+        await api('DELETE', `/api/admin/${ent}/${id}`);
+        toast('Удалено'); await reload();
+      } else if (b.dataset.add) {
+        const body = { ...fields(rowEl), ...(b.dataset.extra ? JSON.parse(b.dataset.extra) : {}) };
+        if (b.dataset.add !== 'admins' && 'name' in body && !String(body.name).trim()) return toast('Введите название');
+        if (b.dataset.add === 'admins' && !body.username && !body.telegram_id) return toast('Укажите юзернейм или id');
+        await api('POST', `/api/admin/${b.dataset.add}`, body);
+        toast('Добавлено'); await reload();
+      }
+    } catch (err) { fail(err); }
+  });
+  // загрузка картинок в строках (текстуры рамок, картинки акций)
+  $('main').addEventListener('change', async e => {
+    const inp = e.target.closest('input[type=file][data-upload]');
+    if (!inp || !inp.files[0]) return;
+    try {
+      const r = await upload(inp.dataset.upload, inp.files[0]);
+      const rowEl = inp.closest('[data-row]');
+      rowEl.querySelector(`[data-f="${inp.dataset.target}"]`).value = r.key;
+      const prev = rowEl.querySelector('[data-preview]');
+      if (prev) prev.style.backgroundImage = `url('/media/${r.thumb || r.key}')`;
+      toast('Загружено — не забудьте сохранить');
+    } catch (err) { fail(err); }
+  });
+
+  // =====================================================================
+  // ТОВАРЫ
+  // =====================================================================
+  let productFilter = '';
+  SECTIONS.products = () => {
+    const q = productFilter.toLowerCase();
+    const list = D.products.filter(p => !q || p.title.toLowerCase().includes(q));
+    const typeName = id => (D.types.find(t => t.id === id) || {}).name || '—';
+    return `<div class="head"><h2>Товары <span class="muted">${D.products.length}</span></h2>
+      <input id="pSearch" placeholder="Поиск по названию" value="${esc(productFilter)}" style="width:240px">
+      <button class="btn" id="pAdd">+ Добавить товар</button></div>
+      <table class="t"><tr><th></th><th>Название</th><th>Категория</th><th>Тип</th><th>Цена от</th><th>Метки</th><th></th></tr>
+      ${list.map(p => `<tr class="${p.is_active ? '' : 'off'}">
+        <td>${p.thumb_url ? `<img class="th" src="${p.thumb_url}">` : ''}</td>
+        <td><b>${esc(p.title)}</b>${p.is_active ? '' : ' <span class="muted">(скрыт)</span>'}</td>
+        <td>${esc(catName(p.category_id))}</td><td>${esc(typeName(p.type_id))}</td>
+        <td>${p.min_price ? p.min_price + ' ' + esc(D.settings.currency) : '<span class="muted">нет цен</span>'}</td>
+        <td>${(p.badges || []).map(b => `<span class="pill">${esc(b)}</span>`).join('')}</td>
+        <td class="act"><button class="btn sm sec" data-edit="${p.id}">Изменить</button>
+          <button class="btn danger" data-del="products:${p.id}" data-confirm="Удалить товар «${esc(p.title)}»?">Удалить</button></td></tr>`).join('')
+        || '<tr><td colspan="7" class="muted">Товаров пока нет</td></tr>'}
+      </table>`;
+  };
+  afterRender.products = () => {
+    $('pSearch').oninput = e => { productFilter = e.target.value; const pos = e.target.selectionStart; render(); $('pSearch').focus(); $('pSearch').setSelectionRange(pos, pos); };
+    $('pAdd').onclick = () => editProduct(null);
+    $('main').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editProduct(D.products.find(p => p.id === +b.dataset.edit)));
+  };
+
+  // ---------- редактор товара ----------
+  let E = null, pvSel = {}, pvImg = null, pvTilt = false;
+  const BADGES = ['Хит', 'Новинка', 'Акция', 'Скидка'];
+
+  async function editProduct(p) {
+    E = p ? JSON.parse(JSON.stringify(p)) : {
+      id: null, title: '', description: '', type_id: (D.types[0] || {}).id || null, category_id: null,
+      badges: [], is_active: true, sort: 0, enabled_values: [], prices: {}, photo_keys: [],
+      image_key: null, large_key: null, thumb_key: null, image_w: 0, image_h: 0, large_url: null,
+    };
+    if (!p) { // новый товар: сразу отмечаем все значения типа (потом можно снять)
+      const t = D.types.find(x => x.id === E.type_id);
+      if (t) E.enabled_values = t.options.flatMap(o => o.values.map(v => v.id));
+    }
+    pvSel = {}; pvTilt = false;
+    pvImg = E.large_url ? await Mockup.loadImage(E.large_url) : null;
+    openModal(`
+      <div class="head"><h2>${p ? 'Товар: ' + esc(p.title) : 'Новый товар'}</h2>
+        <button class="btn sec" id="peCancel">Отмена</button><button class="btn" id="peSave">Сохранить</button></div>
+      <div class="pe">
+        <div>
+          <div class="drop" id="peDrop">Перетащите сюда картинку (PNG / JPG)<br><span class="muted">или нажмите, чтобы выбрать файл</span>
+            <input type="file" id="peFile" accept="image/*" hidden></div>
+          <div class="stage" style="margin-top:10px"><canvas id="peCanvas"></canvas>
+            <button class="btn sm sec tilt" id="peTilt">В наклоне</button></div>
+          <div class="pv-opts" id="pvOpts"></div>
+          <p class="muted">Превью — так покупатель увидит товар. Переключайте варианты, чтобы проверить все рамки и размеры.</p>
+        </div>
+        <div>
+          <div class="panel">
+            <div class="grid2">
+              <label class="f">Название<input id="peTitle" value="${esc(E.title)}" placeholder="Sons of Anarchy №1"></label>
+              <label class="f">Категория<select id="peCat">${catOptions(E.category_id)}</select></label>
+              <label class="f">Тип товара<select id="peType">${D.types.map(t => opt(t.id, t.name, E.type_id)).join('')}</select></label>
+              <label class="f">Порядок (меньше — выше)<input type="number" id="peSort" value="${E.sort || 0}"></label>
+            </div>
+            <label class="f" style="margin-top:10px">Описание<textarea id="peDesc" placeholder="Метод нанесения, материалы…">${esc(E.description)}</textarea></label>
+            <div class="row" style="margin-top:10px">
+              ${BADGES.map(b => `<label class="check"><input type="checkbox" class="peBadge" value="${b}" ${E.badges.includes(b) ? 'checked' : ''}>${b}</label>`).join('')}
+              <input id="peBadgeCustom" placeholder="своя метка" style="width:130px" value="${esc(E.badges.filter(b => !BADGES.includes(b)).join(', '))}">
+              <label class="check" style="margin-left:auto"><input type="checkbox" id="peActive" ${E.is_active ? 'checked' : ''}>Показывать на витрине</label>
+            </div>
+          </div>
+          <div class="panel"><h3>Варианты — отметьте, что доступно для этой картины</h3><div id="peOpts"></div></div>
+          <div class="panel"><h3>Цены</h3><p class="muted" style="margin-top:-6px">Пустая клетка — такой вариант не продаётся.</p><div id="pePrices"></div></div>
+          <div class="panel"><h3>Реальные фото товара</h3>
+            <div class="photos" id="pePhotos"></div>
+            <label class="btn sec sm" style="margin-top:10px;display:inline-block">+ Добавить фото<input type="file" id="pePhotoFile" accept="image/*" multiple hidden></label>
+          </div>
+        </div>
+      </div>`);
+
+    $('peCancel').onclick = closeModal;
+    $('peSave').onclick = saveProduct;
+    $('peTilt').onclick = () => { pvTilt = !pvTilt; $('peTilt').textContent = pvTilt ? 'Прямо' : 'В наклоне'; drawPreview(); };
+    $('peType').onchange = e => {
+      E.type_id = +e.target.value;
+      const t = D.types.find(x => x.id === E.type_id);
+      E.enabled_values = t ? t.options.flatMap(o => o.values.map(v => v.id)) : [];
+      E.prices = {}; pvSel = {};
+      renderEditorParts();
+    };
+    const drop = $('peDrop');
+    drop.onclick = () => $('peFile').click();
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+    drop.ondragleave = () => drop.classList.remove('over');
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) uploadArtwork(e.dataTransfer.files[0]); };
+    $('peFile').onchange = e => e.target.files[0] && uploadArtwork(e.target.files[0]);
+    $('pePhotoFile').onchange = async e => {
+      for (const f of e.target.files) {
+        try { const r = await upload('photo', f); E.photo_keys.push({ key: r.key, thumb: r.thumb }); } catch (err) { fail(err); }
+      }
+      e.target.value = ''; renderPhotos();
+    };
+    renderEditorParts();
+  }
+
+  async function uploadArtwork(file) {
+    $('peDrop').innerHTML = 'Загружаю и обрабатываю…';
+    try {
+      const r = await upload('artwork', file);
+      Object.assign(E, r);
+      E.large_url = '/media/' + r.large_key;
+      pvImg = await Mockup.loadImage(E.large_url);
+      if (!$('peTitle').value) $('peTitle').value = file.name.replace(/\.[^.]+$/, '');
+      $('peDrop').innerHTML = `✓ ${esc(file.name)} — ${r.image_w}×${r.image_h}px <span class="muted">(нажмите, чтобы заменить)</span>`;
+      drawPreview();
+    } catch (err) { fail(err); $('peDrop').innerHTML = 'Перетащите сюда картинку (PNG / JPG)'; }
+  }
+
+  function renderEditorParts() { renderOptsEditor(); renderPrices(); renderPhotos(); renderPvOpts(); drawPreview(); }
+
+  function renderOptsEditor() {
+    const t = D.types.find(x => x.id === E.type_id);
+    if (!t) { $('peOpts').innerHTML = '<p class="muted">Сначала создайте тип товара в разделе «Типы и опции».</p>'; return; }
+    const en = new Set(E.enabled_values);
+    $('peOpts').innerHTML = t.options.map(o => {
+      const cond = o.visible_if_value_id ? allValues().find(v => v.id === o.visible_if_value_id) : null;
+      return `<div style="margin-bottom:12px"><div style="font-weight:700;margin-bottom:6px">${esc(o.name)}
+        ${o.affects_price ? '<span class="pill">влияет на цену</span>' : ''}${cond ? `<span class="muted">только при «${esc(cond.name)}»</span>` : ''}</div>
+        <div class="vals">${o.values.map(v => `<label class="check"><input type="checkbox" class="peVal" value="${v.id}" ${en.has(v.id) ? 'checked' : ''}>${esc(v.name)}${!o.affects_price && v.price_delta ? ` <span class="muted">+${v.price_delta}</span>` : ''}</label>`).join('')}
+        ${o.kind === 'size' ? `<button class="btn sm sec" data-newsize="${o.id}">+ свой размер</button>` : ''}</div></div>`;
+    }).join('') || '<p class="muted">У этого типа нет опций.</p>';
+    $('peOpts').querySelectorAll('.peVal').forEach(cb => cb.onchange = () => {
+      const id = +cb.value;
+      E.enabled_values = cb.checked ? [...new Set([...E.enabled_values, id])] : E.enabled_values.filter(x => x !== id);
+      renderPrices(); renderPvOpts(); drawPreview();
+    });
+    $('peOpts').querySelectorAll('[data-newsize]').forEach(b => b.onclick = async () => {
+      const name = prompt('Размер в см, например: 55×65');
+      if (!name) return;
+      const nums = name.match(/\d+(?:[.,]\d+)?/g);
+      if (!nums || nums.length < 2) return toast('Нужно два числа, например 55×65');
+      try {
+        const v = await api('POST', '/api/admin/values', { option_id: +b.dataset.newsize, name: name.trim(), width_cm: parseFloat(nums[0].replace(',', '.')), height_cm: parseFloat(nums[1].replace(',', '.')), sort: 100 });
+        const o = t.options.find(x => x.id === +b.dataset.newsize);
+        o.values.push(v); E.enabled_values.push(v.id);
+        renderEditorParts(); toast('Размер добавлен в общий список');
+      } catch (err) { fail(err); }
+    });
+  }
+
+  function priceCombos() {
+    const t = D.types.find(x => x.id === E.type_id);
+    if (!t) return [];
+    const en = new Set(E.enabled_values);
+    const groups = t.options.filter(o => o.affects_price).map(o => o.values.filter(v => en.has(v.id))).filter(g => g.length);
+    if (!groups.length) return [];
+    let combos = [[]];
+    for (const g of groups) combos = combos.flatMap(c => g.map(v => [...c, v]));
+    return combos.map(c => ({ key: c.map(v => v.id).sort((a, b) => a - b).join('-'), label: c.map(v => v.name) }));
+  }
+
+  function renderPrices() {
+    const t = D.types.find(x => x.id === E.type_id);
+    const combos = priceCombos();
+    if (!combos.length) { $('pePrices').innerHTML = '<p class="muted">Отметьте хотя бы один вариант, влияющий на цену (например, размер).</p>'; return; }
+    const heads = t.options.filter(o => o.affects_price && o.values.some(v => E.enabled_values.includes(v.id))).map(o => o.name);
+    $('pePrices').innerHTML = `<table class="t prices"><tr>${heads.map(h => `<th>${esc(h)}</th>`).join('')}<th>Цена, ${esc(D.settings.currency)}</th></tr>
+      ${combos.map(c => `<tr>${c.label.map(l => `<td>${esc(l)}</td>`).join('')}<td><input type="number" min="0" step="10" data-key="${c.key}" value="${E.prices[c.key] ?? ''}"></td></tr>`).join('')}</table>`;
+    $('pePrices').querySelectorAll('input').forEach(i => i.oninput = () => {
+      if (i.value === '' || +i.value <= 0) delete E.prices[i.dataset.key]; else E.prices[i.dataset.key] = +i.value;
+    });
+  }
+
+  function renderPhotos() {
+    $('pePhotos').innerHTML = E.photo_keys.map((ph, i) => `<div class="ph"><img src="/media/${ph.thumb || ph.key}"><button data-i="${i}">×</button></div>`).join('') || '<span class="muted">Нет фото. Например, картина на стене или в интерьере.</span>';
+    $('pePhotos').querySelectorAll('button').forEach(b => b.onclick = () => { E.photo_keys.splice(+b.dataset.i, 1); renderPhotos(); });
+  }
+
+  // превью в редакторе: без учёта цен, просто перебираем отмеченные значения
+  function pvVisible() {
+    const t = D.types.find(x => x.id === E.type_id);
+    if (!t) return [];
+    const vis = Shop.visible(t, E, pvSel);
+    for (const { option, values } of vis) if (!values.some(v => v.id === pvSel[option.id])) pvSel[option.id] = values[0].id;
+    return Shop.visible(t, E, pvSel);
+  }
+  function renderPvOpts() {
+    const vis = pvVisible();
+    $('pvOpts').innerHTML = vis.map(({ option, values }) => `<div><span class="muted">${esc(option.name)}:</span>
+      <div class="seg">${values.map(v => `<button class="${pvSel[option.id] === v.id ? 'on' : ''}" data-o="${option.id}" data-v="${v.id}">${esc(v.name)}</button>`).join('')}</div></div>`).join('');
+    $('pvOpts').querySelectorAll('button').forEach(b => b.onclick = () => { pvSel[+b.dataset.o] = +b.dataset.v; renderPvOpts(); drawPreview(); });
+  }
+  function drawPreview() {
+    const cv = $('peCanvas');
+    if (!cv) return;
+    const t = D.types.find(x => x.id === E.type_id);
+    if (!pvImg || !t) { const c = cv.getContext('2d'); cv.width = cv.clientWidth; cv.height = cv.clientHeight; c.clearRect(0, 0, cv.width, cv.height); return; }
+    pvVisible();
+    const rp = Shop.renderParams(t, E, pvSel, D.frames);
+    let maxCm = 0;
+    t.options.forEach(o => o.kind === 'size' && o.values.forEach(v => { if (E.enabled_values.includes(v.id)) maxCm = Math.max(maxCm, v.width_cm || 0, v.height_cm || 0); }));
+    Mockup.render(cv, { img: pvImg, ...rp, maxCm, tilt: pvTilt });
+  }
+
+  async function saveProduct() {
+    const title = $('peTitle').value.trim();
+    if (!title) return toast('Введите название');
+    const custom = $('peBadgeCustom').value.split(',').map(s => s.trim()).filter(Boolean);
+    const keys = new Set(priceCombos().map(c => c.key));
+    const prices = Object.fromEntries(Object.entries(E.prices).filter(([k, v]) => keys.has(k) && v > 0));
+    if (!E.image_key && !confirm('Картинка не загружена. Сохранить без неё?')) return;
+    if (!Object.keys(prices).length && !confirm('Не указана ни одна цена — товар нельзя будет заказать. Сохранить?')) return;
+    const body = {
+      title, description: $('peDesc').value, type_id: E.type_id, category_id: $('peCat').value ? +$('peCat').value : null,
+      sort: +$('peSort').value || 0, is_active: $('peActive').checked,
+      badges: [...[...document.querySelectorAll('.peBadge:checked')].map(c => c.value), ...custom],
+      enabled_values: E.enabled_values, prices, photo_keys: E.photo_keys,
+      image_key: E.image_key, large_key: E.large_key, thumb_key: E.thumb_key, image_w: E.image_w, image_h: E.image_h,
+    };
+    try {
+      $('peSave').disabled = true;
+      if (E.id) await api('PUT', '/api/admin/products/' + E.id, body); else await api('POST', '/api/admin/products', body);
+      closeModal(); toast('Товар сохранён'); await reload();
+    } catch (err) { fail(err); $('peSave').disabled = false; }
+  }
+
+  // =====================================================================
+  // КАТЕГОРИИ
+  // =====================================================================
+  SECTIONS.categories = () => {
+    const tops = D.categories.filter(c => !c.parent_id);
+    const rowH = (c, child) => `<tr data-row class="${child ? 'child' : ''} ${c.is_active ? '' : 'off'}">
+      <td><input data-f="name" value="${esc(c.name)}"></td>
+      <td><select data-f="parent_id" data-int>${catOptions(c.parent_id, true, c.id).replace('— без категории —', '— верхний уровень —')}</select></td>
+      <td><input type="number" data-f="sort" value="${c.sort}" style="width:80px"></td>
+      <td><label class="check"><input type="checkbox" data-f="is_active" ${c.is_active ? 'checked' : ''}>видна</label></td>
+      <td class="act"><span class="muted">${D.products.filter(p => p.category_id === c.id).length} тов.</span>
+        <button class="btn sm sec" data-save="categories:${c.id}">Сохранить</button>
+        <button class="btn danger" data-del="categories:${c.id}" data-confirm="Удалить категорию «${esc(c.name)}»? Товары останутся без категории.">Удалить</button></td></tr>`;
+    return `<div class="head"><h2>Категории</h2></div>
+      <div class="panel" data-row><h3>Новая категория</h3><div class="row">
+        <input data-f="name" placeholder="Например: Криминал" style="max-width:260px">
+        <select data-f="parent_id" data-int style="max-width:260px">${catOptions(null).replace('— без категории —', '— верхний уровень —')}</select>
+        <button class="btn" data-add="categories">Добавить</button></div>
+        <p class="muted">Подкатегория — выберите родителя. На витрине подкатегории появляются вторым рядом при выборе категории.</p></div>
+      <table class="t cat-tree"><tr><th>Название</th><th>Родитель</th><th>Порядок</th><th></th><th></th></tr>
+      ${tops.map(t => rowH(t) + D.categories.filter(c => c.parent_id === t.id).map(c => rowH(c, true)).join('')).join('')}</table>`;
+  };
+
+  // =====================================================================
+  // ТИПЫ И ОПЦИИ
+  // =====================================================================
+  const KIND = { size: 'Размер (см)', choice: 'Выбор (версия и т.п.)', frame: 'Рамка' };
+  SECTIONS.types = () => `<div class="head"><h2>Типы товаров и опции</h2></div>
+    <p class="muted" style="margin-top:-8px">Тип (Холст, Постер…) → опции (Размер, Версия, Рамка…) → значения. В товаре значения отмечаются галочками,
+      а цены задаются на комбинации опций «влияет на цену». Остальные опции могут давать доплату.</p>
+    ${D.types.map(typeCard).join('')}
+    <div class="panel" data-row><h3>Новый тип товара</h3><div class="row">
+      <input data-f="name" placeholder="Например: Модульная картина" style="max-width:260px">
+      <select data-f="base" style="max-width:220px">${opt('canvas', 'Основа: холст', 'canvas')}${opt('poster', 'Основа: постер (бумага)', '')}</select>
+      <button class="btn" data-add="types">Добавить тип</button></div></div>`;
+
+  function typeCard(t) {
+    const typeVals = t.options.flatMap(o => o.values.map(v => ({ ...v, oname: o.name })));
+    return `<div class="panel">
+      <div class="grid3" data-row>
+        <label class="f">Название типа<input data-f="name" value="${esc(t.name)}"></label>
+        <label class="f">Как рисовать основу<select data-f="base">${opt('canvas', 'Холст (подрамник, фактура)', t.base)}${opt('poster', 'Постер (бумага)', t.base)}</select></label>
+        <label class="f">Порядок<input type="number" data-f="sort" value="${t.sort}"></label>
+        <label class="f" style="grid-column:1/-1">Описание (видно в карточке)<input data-f="description" value="${esc(t.description)}"></label>
+        <div class="row"><button class="btn sm" data-save="types:${t.id}">Сохранить тип</button>
+          <button class="btn danger" data-del="types:${t.id}" data-confirm="Удалить тип «${esc(t.name)}» со всеми опциями?">Удалить тип</button></div>
+      </div>
+      ${t.options.map(o => optionCard(o, typeVals.filter(v => v.option_id !== o.id))).join('')}
+      <div class="opt-card" data-row><div class="row">
+        <input data-f="name" placeholder="Новая опция, например «Цвет рамки»" style="max-width:280px">
+        <select data-f="kind" style="max-width:220px">${Object.entries(KIND).map(([k, l]) => opt(k, l, 'choice')).join('')}</select>
+        <label class="check"><input type="checkbox" data-f="affects_price">влияет на цену</label>
+        <button class="btn sm" data-add="options" data-extra='{"type_id":${t.id},"sort":${t.options.length + 1}}'>+ Добавить опцию</button></div></div>
+    </div>`;
+  }
+
+  function optionCard(o, otherVals) {
+    const head = o.kind === 'size' ? '<th>Ширина, см</th><th>Высота, см</th>' : o.kind === 'frame' ? '<th>Рамка</th>' : '<th>Описание для покупателя</th>';
+    const cells = v => o.kind === 'size'
+      ? `<td><input type="number" step="0.1" data-f="width_cm" value="${v.width_cm ?? ''}"></td><td><input type="number" step="0.1" data-f="height_cm" value="${v.height_cm ?? ''}"></td>`
+      : o.kind === 'frame'
+        ? `<td><select data-f="frame_id" data-int>${opt('', '— выберите —', v.frame_id)}${D.frames.map(f => opt(f.id, f.name, v.frame_id)).join('')}</select></td>`
+        : `<td><input data-f="description" value="${esc(v.description)}"></td>`;
+    const delta = !o.affects_price;
+    return `<div class="opt-card">
+      <div class="row" data-row>
+        <input data-f="name" value="${esc(o.name)}" style="max-width:200px">
+        <select data-f="kind" style="max-width:200px">${Object.entries(KIND).map(([k, l]) => opt(k, l, o.kind)).join('')}</select>
+        <label class="check"><input type="checkbox" data-f="affects_price" ${o.affects_price ? 'checked' : ''}>влияет на цену</label>
+        <select data-f="visible_if_value_id" data-int style="max-width:240px" title="Показывать опцию только при выбранном значении">
+          ${opt('', 'показывать всегда', o.visible_if_value_id)}${otherVals.map(v => opt(v.id, `только при: ${v.oname} = ${v.name}`, o.visible_if_value_id)).join('')}</select>
+        <input type="number" data-f="sort" value="${o.sort}" style="width:70px" title="Порядок">
+        <button class="btn sm sec" data-save="options:${o.id}">Сохранить</button>
+        <button class="btn danger" data-del="options:${o.id}" data-confirm="Удалить опцию «${esc(o.name)}» со всеми значениями?">Удалить</button>
+      </div>
+      <table class="t" style="margin-top:8px"><tr><th>Значение</th>${head}${delta ? '<th>Доплата</th>' : ''}<th>Порядок</th><th></th></tr>
+        ${o.values.map(v => `<tr data-row><td><input data-f="name" value="${esc(v.name)}"></td>${cells(v)}
+          ${delta ? `<td><input type="number" data-f="price_delta" value="${v.price_delta || 0}" style="width:90px"></td>` : ''}
+          <td><input type="number" data-f="sort" value="${v.sort}" style="width:70px"></td>
+          <td class="act"><button class="btn sm sec" data-save="values:${v.id}">Сохранить</button>
+            <button class="btn danger" data-del="values:${v.id}" data-confirm="Удалить «${esc(v.name)}»? Оно пропадёт у всех товаров.">×</button></td></tr>`).join('')}
+        <tr data-row><td><input data-f="name" placeholder="${o.kind === 'size' ? '50×70' : 'новое значение'}"></td>${cells({})}
+          ${delta ? '<td><input type="number" data-f="price_delta" value="0" style="width:90px"></td>' : ''}
+          <td><input type="number" data-f="sort" value="${o.values.length + 1}" style="width:70px"></td>
+          <td class="act"><button class="btn sm" data-add="values" data-extra='{"option_id":${o.id}}'>Добавить</button></td></tr>
+      </table></div>`;
+  }
+
+  // =====================================================================
+  // РАМКИ
+  // =====================================================================
+  SECTIONS.frames = () => `<div class="head"><h2>Шаблоны рамок</h2></div>
+    <p class="muted" style="margin-top:-8px">Текстура — горизонтальная полоса рамки: вдоль полосы идёт волокно, верхний край — внешний край рамки, нижний — у картины.
+      Подойдёт фото стороны настоящей рамки, обрезанное в длинную полосу. Ширина в см задаёт толщину рамки — на маленьких размерах она смотрится толще, как в жизни.</p>
+    <table class="t"><tr><th>Вид</th><th>Название</th><th>Тип</th><th>Цвет / текстура</th><th>Ширина, см</th><th>Паспарту, см</th><th>Стекло</th><th>Порядок</th><th></th></tr>
+    ${D.frames.map(f => frameRow(f)).join('')}
+    ${frameRow({ id: null, name: '', kind: 'color', color: '#1a1a1a', width_cm: 2, mat_cm: 0, glass: false, sort: D.frames.length + 1 })}
+    </table>`;
+  function frameRow(f) {
+    const isNew = !f.id;
+    return `<tr data-row>
+      <td><div class="frame-prev"><canvas data-fprev="${f.id || 'new'}"></canvas></div></td>
+      <td><input data-f="name" value="${esc(f.name)}" placeholder="${isNew ? 'Новая рамка' : ''}"></td>
+      <td><select data-f="kind">${opt('color', 'Цвет', f.kind)}${opt('texture', 'Текстура', f.kind)}</select></td>
+      <td><div class="row" style="flex-wrap:nowrap"><input type="color" data-f="color" value="${esc(f.color || '#1a1a1a')}" style="width:44px;padding:2px">
+        <span class="sw" data-preview style="background-image:url('${f.texture_url || ''}')"></span>
+        <label class="btn sm sec">Файл<input type="file" accept="image/*" data-upload="texture" data-target="texture_key" hidden></label>
+        <input type="hidden" data-f="texture_key" value="${esc(f.texture_key || '')}"></div></td>
+      <td><input type="number" step="0.1" data-f="width_cm" value="${f.width_cm}" style="width:80px"></td>
+      <td><input type="number" step="0.1" data-f="mat_cm" value="${f.mat_cm}" style="width:80px"></td>
+      <td><label class="check"><input type="checkbox" data-f="glass" ${f.glass ? 'checked' : ''}>есть</label></td>
+      <td><input type="number" data-f="sort" value="${f.sort}" style="width:70px"></td>
+      <td class="act">${isNew ? '<button class="btn sm" data-add="frames">Добавить</button>'
+        : `<button class="btn sm sec" data-save="frames:${f.id}">Сохранить</button><button class="btn danger" data-del="frames:${f.id}">×</button>`}</td></tr>`;
+  }
+  let demoImg = null;
+  afterRender.frames = async () => {
+    if (!demoImg) { const p = D.products.find(x => x.large_url); demoImg = p ? await Mockup.loadImage(p.large_url) : null; }
+    if (!demoImg) return;
+    document.querySelectorAll('[data-fprev]').forEach(cv => {
+      const f = D.frames.find(x => String(x.id) === cv.dataset.fprev);
+      if (f) Mockup.render(cv, { img: demoImg, base: 'poster', size: { width_cm: 40, height_cm: 30 }, frame: f, maxCm: 40 });
+    });
+  };
+
+  // =====================================================================
+  // АКЦИИ
+  // =====================================================================
+  SECTIONS.promos = () => `<div class="head"><h2>Акции и баннеры</h2></div>
+    <p class="muted" style="margin-top:-8px">Активные акции показываются баннером сверху витрины (несколько — листаются сами). Покупатель может скрыть баннер.</p>
+    ${D.promos.map(promoCard).join('')}
+    ${promoCard({ id: null, title: '', text: '', image_key: '', link_type: 'none', link_value: '', starts_at: '', ends_at: '', is_active: true, sort: D.promos.length + 1 })}`;
+  function promoCard(p) {
+    const isNew = !p.id;
+    const linkInput = p.link_type === 'category' ? `<select data-f="link_value">${catOptions(p.link_value, false)}</select>`
+      : p.link_type === 'product' ? `<select data-f="link_value">${D.products.map(x => opt(x.id, x.title, p.link_value)).join('')}</select>`
+        : `<input data-f="link_value" value="${esc(p.link_value)}" placeholder="${p.link_type === 'url' ? 'https://…' : '—'}">`;
+    return `<div class="panel" data-row><h3>${isNew ? 'Новая акция' : esc(p.title)}</h3>
+      <div class="grid3">
+        <label class="f">Заголовок<input data-f="title" value="${esc(p.title)}" placeholder="Акция 1+1"></label>
+        <label class="f" style="grid-column:span 2">Текст<input data-f="text" value="${esc(p.text)}"></label>
+        <label class="f">По нажатию<select data-f="link_type" data-relink>${opt('none', 'ничего', p.link_type)}${opt('category', 'открыть категорию', p.link_type)}${opt('product', 'открыть товар', p.link_type)}${opt('url', 'открыть ссылку', p.link_type)}</select></label>
+        <label class="f">Куда${linkInput}</label>
+        <label class="f">Фон (необязательно)<div class="row" style="flex-wrap:nowrap"><span class="sw" data-preview style="border-radius:8px;width:60px;background-size:cover;background-image:url('${p.image_url || ''}')"></span>
+          <label class="btn sm sec">Загрузить<input type="file" accept="image/*" data-upload="promo" data-target="image_key" hidden></label>
+          <input type="hidden" data-f="image_key" value="${esc(p.image_key || '')}"></div></label>
+        <label class="f">Начало<input type="date" data-f="starts_at" value="${esc(p.starts_at)}"></label>
+        <label class="f">Конец<input type="date" data-f="ends_at" value="${esc(p.ends_at)}"></label>
+        <label class="f">Порядок<input type="number" data-f="sort" value="${p.sort}"></label>
+      </div>
+      <div class="row" style="margin-top:12px"><label class="check"><input type="checkbox" data-f="is_active" ${p.is_active ? 'checked' : ''}>Включена</label>
+        <span style="flex:1"></span>${isNew ? '<button class="btn" data-add="promos">Добавить акцию</button>'
+        : `<button class="btn danger" data-del="promos:${p.id}">Удалить</button><button class="btn" data-save="promos:${p.id}">Сохранить</button>`}</div></div>`;
+  }
+  afterRender.promos = () => document.querySelectorAll('[data-relink]').forEach(s => s.onchange = () => {
+    // перерисовать поле «Куда» под выбранный тип ссылки, не теряя остальное
+    const card = s.closest('[data-row]');
+    const tmp = document.createElement('div');
+    tmp.innerHTML = promoCard({ ...fields(card), id: 1, link_value: '' });
+    card.querySelector('[data-f=link_value]').replaceWith(tmp.querySelector('[data-f=link_value]'));
+  });
+
+  // =====================================================================
+  // ЗАКАЗЫ
+  // =====================================================================
+  SECTIONS.orders = () => `<div class="head"><h2>Заказы</h2></div>
+    <p class="muted" style="margin-top:-8px">Сюда попадают все нажатия «Заказать» — даже если покупатель потом не отправил сообщение менеджеру.</p>
+    <table class="t"><tr><th>№</th><th>Когда</th><th>Покупатель</th><th>Заказ</th><th>Сумма</th></tr>
+    ${D.orders.map(o => {
+    const c = o.customer || {};
+    const who = [c.first_name, c.last_name].filter(Boolean).join(' ') || '—';
+    return `<tr><td>${o.id}</td><td>${new Date(o.created_at + 'Z').toLocaleString('ru-RU')}</td>
+        <td>${esc(who)}${c.username ? `<br><a href="https://t.me/${esc(c.username)}" target="_blank">@${esc(c.username)}</a>` : ''}</td>
+        <td class="order-text">${esc(o.text)}</td><td><b>${o.price}</b></td></tr>`;
+  }).join('') || '<tr><td colspan="5" class="muted">Заказов пока нет</td></tr>'}</table>`;
+
+  // =====================================================================
+  // НАСТРОЙКИ
+  // =====================================================================
+  SECTIONS.settings = () => {
+    const s = D.settings;
+    return `<div class="head"><h2>Настройки</h2></div>
+    <div class="panel" id="setPanel"><h3>Магазин</h3>
+      <div class="grid2">
+        <label class="f">Название<input data-f="shop_name" value="${esc(s.shop_name)}"></label>
+        <label class="f">Подзаголовок<input data-f="tagline" value="${esc(s.tagline)}"></label>
+        <label class="f">Менеджер (куда уходят заказы), без @<input data-f="manager" value="${esc(s.manager)}"></label>
+        <label class="f">Валюта<input data-f="currency" value="${esc(s.currency)}"></label>
+      </div>
+      <label class="f" style="margin-top:10px">Текст «О нас»<textarea data-f="about">${esc(s.about)}</textarea></label>
+      <h3 style="margin-top:16px">Ссылки (вкладка «О нас»)</h3>
+      <div id="linksBox">${(s.links || []).map(linkRow).join('')}</div>
+      <div class="row" style="margin-top:8px"><button class="btn sm sec" id="linkAdd">+ ссылка</button><span style="flex:1"></span><button class="btn" id="setSave">Сохранить настройки</button></div>
+    </div>
+    <div class="panel"><h3>Бот</h3>
+      <p>Адрес витрины для BotFather (Mini App / кнопка меню): <code>${esc(location.origin)}/app/</code></p>
+      <p class="muted">Кнопка ниже подключит бота: на /start он ответит кнопкой «Открыть витрину», а в меню чата появится кнопка «Витрина».
+        Внимание: если на этом боте уже работает другая программа, её webhook будет заменён.</p>
+      <button class="btn" id="botSetup">Подключить бота</button> <span id="botRes" class="muted"></span>
+    </div>`;
+  };
+  const linkRow = l => `<div class="row link-row" style="margin-bottom:6px"><input class="l-title" value="${esc(l.title)}" placeholder="Название" style="max-width:220px"><input class="l-url" value="${esc(l.url)}" placeholder="https://"><button class="btn danger l-del">×</button></div>`;
+  afterRender.settings = () => {
+    $('linkAdd').onclick = () => $('linksBox').insertAdjacentHTML('beforeend', linkRow({ title: '', url: '' }));
+    $('linksBox').onclick = e => e.target.classList.contains('l-del') && e.target.closest('.link-row').remove();
+    $('setSave').onclick = async () => {
+      const body = fields($('setPanel'));
+      body.links = [...document.querySelectorAll('.link-row')].map(r => ({ title: r.querySelector('.l-title').value.trim(), url: r.querySelector('.l-url').value.trim() })).filter(l => l.title && l.url);
+      body.manager = body.manager.replace('@', '').trim();
+      try { await api('PUT', '/api/admin-settings', body); toast('Сохранено'); await reload(); } catch (e) { fail(e); }
+    };
+    $('botSetup').onclick = async () => {
+      try {
+        const r = await api('POST', '/api/admin-bot/setup');
+        $('botRes').textContent = `webhook: ${r.webhook.ok ? 'ок' : r.webhook.description}; кнопка меню: ${r.menu_button.ok ? 'ок' : r.menu_button.description}`;
+      } catch (e) { fail(e); }
+    };
+  };
+
+  // =====================================================================
+  // АДМИНЫ
+  // =====================================================================
+  SECTIONS.admins = () => `<div class="head"><h2>Админы</h2></div>
+    <p class="muted" style="margin-top:-8px">Вход по Telegram. Достаточно юзернейма — id подставится сам при первом входе.
+      «Копии заказов» — бот присылает заказы в личку (нужно один раз нажать /start у бота).</p>
+    <table class="t"><tr><th>Юзернейм</th><th>Telegram id</th><th>Имя</th><th>Копии заказов</th><th></th></tr>
+    ${D.admins.map(a => `<tr data-row><td><input data-f="username" value="${esc(a.username || '')}"></td>
+      <td><input data-f="telegram_id" data-int value="${a.telegram_id || ''}"></td><td><input data-f="name" value="${esc(a.name)}"></td>
+      <td><label class="check"><input type="checkbox" data-f="notify" ${a.notify ? 'checked' : ''}>да</label></td>
+      <td class="act"><button class="btn sm sec" data-save="admins:${a.id}">Сохранить</button>
+        <button class="btn danger" data-del="admins:${a.id}">×</button></td></tr>`).join('')}
+    <tr data-row><td><input data-f="username" placeholder="woopikse"></td><td><input data-f="telegram_id" data-int placeholder="необязательно"></td>
+      <td><input data-f="name" placeholder="Имя"></td><td><label class="check"><input type="checkbox" data-f="notify" checked>да</label></td>
+      <td class="act"><button class="btn sm" data-add="admins">Добавить</button></td></tr></table>`;
+
+  start();
+})();

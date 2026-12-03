@@ -1,0 +1,343 @@
+import hashlib
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import Body, Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from . import images, storage, tg
+from .auth import current_admin, make_token
+from .config import BASE_DIR, BOT_TOKEN, DEV_LOGIN, MANAGER_USERNAME, PUBLIC_URL
+from .db import Base, SessionLocal, engine, get_db
+from .logic import (active_promos, categories, frames_list, get_settings, is_admin, product_dict,
+                    resolve_price, row, type_tree)
+from .models import Admin, Category, Frame, Option, OptionValue, Order, Product, ProductType, Promo, Setting
+from .seed import seed
+
+app = FastAPI(title="Gallery Shop")
+STATIC = BASE_DIR / "static"
+WEBHOOK_SECRET = hashlib.sha256(("wh" + BOT_TOKEN).encode()).hexdigest()[:32]
+
+
+@app.on_event("startup")
+def startup():
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        seed(db)
+
+
+# ---------------- страницы ----------------
+
+@app.get("/")
+def root():
+    return RedirectResponse("/app/")
+
+
+for name in ("app", "admin", "shared"):
+    app.mount(f"/{name}", StaticFiles(directory=STATIC / name, html=True), name=name)
+
+
+@app.get("/media/{key:path}")
+def media(key: str):
+    got = storage.get(key)
+    if not got:
+        raise HTTPException(404)
+    data, ctype = got
+    return Response(data, media_type=ctype, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
+# ---------------- витрина ----------------
+
+def manager_username(settings: dict) -> str:
+    return (settings.get("manager") or MANAGER_USERNAME).lstrip("@")
+
+
+@app.get("/api/catalog")
+def catalog(db: Session = Depends(get_db)):
+    types = type_tree(db)
+    tmap = {t["id"]: t for t in types}
+    products = db.scalars(select(Product).where(Product.is_active.is_(True)).order_by(Product.sort, Product.id.desc()))
+    settings = get_settings(db)
+    settings["manager"] = manager_username(settings)
+    return {
+        "settings": settings,
+        "categories": categories(db),
+        "types": types,
+        "frames": frames_list(db),
+        "products": [product_dict(p, tmap) for p in products],
+        "promos": active_promos(db),
+    }
+
+
+@app.post("/api/me")
+def me(payload: dict = Body(...), db: Session = Depends(get_db)):
+    user = tg.verify_init_data(payload.get("init_data", ""))
+    if not user:
+        return {"is_admin": False}
+    admin = is_admin(db, user)
+    if not admin:
+        return {"is_admin": False}
+    if not admin.telegram_id:  # запоминаем id, чтобы бот мог присылать копии заказов
+        admin.telegram_id = user["id"]
+        db.commit()
+    return {"is_admin": True, "token": make_token(admin.id)}
+
+
+@app.post("/api/orders")
+async def create_order(payload: dict = Body(...), db: Session = Depends(get_db)):
+    product = db.get(Product, int(payload.get("product_id", 0)))
+    if not product or not product.is_active:
+        raise HTTPException(404, "Товар не найден")
+    ptype = next((t for t in type_tree(db) if t["id"] == product.type_id), None)
+    if not ptype:
+        raise HTTPException(400, "У товара не задан тип")
+    selection = {int(k): int(v) for k, v in (payload.get("selection") or {}).items()}
+    price, chosen, err = resolve_price(product, ptype, selection)
+    if err:
+        raise HTTPException(400, err)
+
+    settings = get_settings(db)
+    cur = settings.get("currency", "грн")
+    lines = [f"🖼 {product.title} (арт. {product.id})", f"Тип: {ptype['name']}"]
+    lines += [f"{o['name']}: {v['name']}" for o, v in chosen]
+    lines.append(f"Цена: {price} {cur}")
+    order_text = "\n".join(lines)
+
+    user = tg.verify_init_data(payload.get("init_data", "")) or {}
+    order = Order(product_id=product.id, customer=user, text=order_text, price=price)
+    db.add(order)
+    db.commit()
+
+    # копия заказа админам — чтобы не потерялся, даже если покупатель не нажмёт «Отправить»
+    who = " ".join(x for x in [user.get("first_name"), user.get("last_name")] if x) or "Покупатель"
+    if user.get("username"):
+        who += f" (@{user['username']})"
+    copy = f"🛒 Заказ №{order.id}\n{who}\n\n{order_text}"
+    if user.get("id"):
+        copy += f"\n\nНаписать: tg://user?id={user['id']}"
+    for a in db.scalars(select(Admin).where(Admin.notify.is_(True))):
+        if a.telegram_id:
+            await tg.call("sendMessage", chat_id=a.telegram_id, text=copy)
+
+    manager = manager_username(settings)
+    message = f"Здравствуйте! Хочу заказать:\n\n{order_text}\n\nЗаказ №{order.id}"
+    return {"order_id": order.id, "text": message, "manager": manager,
+            "url": f"https://t.me/{manager}?text={quote(message)}"}
+
+
+# ---------------- бот ----------------
+
+@app.post("/bot/webhook/{secret}")
+async def bot_webhook(secret: str, request: Request, db: Session = Depends(get_db)):
+    if secret != WEBHOOK_SECRET:
+        raise HTTPException(403)
+    upd = await request.json()
+    msg = upd.get("message") or {}
+    chat = msg.get("chat", {})
+    if (msg.get("text") or "").startswith("/start") and chat.get("id"):
+        user = msg.get("from", {})
+        admin = is_admin(db, user)
+        if admin and not admin.telegram_id:
+            admin.telegram_id = user["id"]
+            db.commit()
+        s = get_settings(db)
+        await tg.call("sendMessage", chat_id=chat["id"],
+                      text=f"{s.get('shop_name')}\n{s.get('tagline', '')}\n\nОткройте витрину 👇",
+                      reply_markup={"inline_keyboard": [[{"text": "🖼 Открыть витрину",
+                                                          "web_app": {"url": f"{PUBLIC_URL}/app/"}}]]})
+    return {"ok": True}
+
+
+# ---------------- вход в админку ----------------
+
+@app.get("/api/admin/config")
+async def admin_config():
+    return {"bot_username": await tg.bot_username(), "dev_login": DEV_LOGIN}
+
+
+@app.post("/api/admin/login/widget")
+def login_widget(data: dict = Body(...), db: Session = Depends(get_db)):
+    user = tg.verify_login_widget(data)
+    if not user:
+        raise HTTPException(401, "Подпись Telegram не прошла проверку")
+    admin = is_admin(db, user)
+    if not admin:
+        raise HTTPException(403, "Этого аккаунта нет в списке админов")
+    admin.telegram_id = admin.telegram_id or user["id"]
+    if not admin.username and user.get("username"):
+        admin.username = user["username"]
+    db.commit()
+    return {"token": make_token(admin.id)}
+
+
+@app.post("/api/admin/login/dev")
+def login_dev(db: Session = Depends(get_db)):
+    if not DEV_LOGIN:
+        raise HTTPException(404)
+    admin = db.scalars(select(Admin).limit(1)).first()
+    return {"token": make_token(admin.id)}
+
+
+# ---------------- админка: данные ----------------
+
+ENTITIES = {
+    "categories": Category, "types": ProductType, "options": Option, "values": OptionValue,
+    "frames": Frame, "products": Product, "promos": Promo, "admins": Admin,
+}
+
+
+@app.get("/api/admin/me")
+def admin_me(admin: Admin = Depends(current_admin)):
+    return row(admin)
+
+
+@app.get("/api/admin/data")
+def admin_data(admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    types = type_tree(db)
+    tmap = {t["id"]: t for t in types}
+    settings = get_settings(db)
+    settings["manager"] = manager_username(settings)
+    promos = []
+    for p in db.scalars(select(Promo).order_by(Promo.sort, Promo.id)):
+        d = row(p)
+        d["image_url"] = f"/media/{p.image_key}" if p.image_key else None
+        promos.append(d)
+    orders = [row(o) | {"created_at": o.created_at.isoformat()} for o in
+              db.scalars(select(Order).order_by(Order.id.desc()).limit(200))]
+    return {
+        "me": row(admin),
+        "settings": settings,
+        "categories": categories(db, only_active=False),
+        "types": types,
+        "frames": frames_list(db),
+        "products": [product_dict(p, tmap) for p in db.scalars(select(Product).order_by(Product.sort, Product.id.desc()))],
+        "promos": promos,
+        "admins": [row(a) for a in db.scalars(select(Admin).order_by(Admin.id))],
+        "orders": orders,
+        "webhook_hint": bool(PUBLIC_URL),
+    }
+
+
+def _clean(model, data: dict) -> dict:
+    cols = {c.name for c in model.__table__.columns} - {"id", "created_at"}
+    out = {k: v for k, v in data.items() if k in cols}
+    if model is Product and "photo_keys" in data:
+        out["photos"] = data["photo_keys"]
+    if model is Admin and out.get("username"):
+        out["username"] = out["username"].lstrip("@")
+    for k, v in list(out.items()):  # пустые строки в числовых полях → None
+        if v == "" and k.endswith(("_id", "_cm")):
+            out[k] = None
+    return out
+
+
+@app.post("/api/admin/{entity}")
+def create(entity: str, data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    model = ENTITIES.get(entity) or _404()
+    obj = model(**_clean(model, data))
+    db.add(obj)
+    db.commit()
+    return row(obj)
+
+
+@app.put("/api/admin/{entity}/{oid}")
+def update(entity: str, oid: int, data: dict = Body(...), admin: Admin = Depends(current_admin),
+           db: Session = Depends(get_db)):
+    model = ENTITIES.get(entity) or _404()
+    obj = db.get(model, oid) or _404()
+    old_keys = _keys(obj)
+    for k, v in _clean(model, data).items():
+        setattr(obj, k, v)
+    db.commit()
+    for k in old_keys - _keys(obj):  # убираем заменённые картинки
+        storage.delete(k)
+    return row(obj)
+
+
+@app.delete("/api/admin/{entity}/{oid}")
+def remove(entity: str, oid: int, admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    model = ENTITIES.get(entity) or _404()
+    obj = db.get(model, oid) or _404()
+    if model is Admin and db.query(Admin).count() <= 1:
+        raise HTTPException(400, "Нельзя удалить последнего админа")
+    keys = _keys(obj)
+    if model is ProductType:
+        for o in db.scalars(select(Option).where(Option.type_id == oid)).all():
+            _delete_option(db, o)
+    if model is Option:
+        _delete_option(db, obj)
+    else:
+        db.delete(obj)
+    if model is Category:
+        for c in db.scalars(select(Category).where(Category.parent_id == oid)):
+            c.parent_id = None
+        for p in db.scalars(select(Product).where(Product.category_id == oid)):
+            p.category_id = None
+    db.commit()
+    for k in keys:
+        storage.delete(k)
+    return {"ok": True}
+
+
+def _delete_option(db, o):
+    for v in db.scalars(select(OptionValue).where(OptionValue.option_id == o.id)).all():
+        db.delete(v)
+    db.delete(o)
+
+
+def _keys(obj) -> set:
+    keys = {getattr(obj, k) for k in ("image_key", "large_key", "thumb_key", "texture_key") if hasattr(obj, k)}
+    if isinstance(obj, Product):
+        for ph in obj.photos or []:
+            keys |= {ph.get("key"), ph.get("thumb")}
+    return {k for k in keys if k}
+
+
+def _404():
+    raise HTTPException(404)
+
+
+@app.put("/api/admin-settings")
+def save_settings(data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    for k, v in data.items():
+        s = db.get(Setting, k)
+        if s:
+            s.value = v
+        else:
+            db.add(Setting(key=k, value=v))
+    db.commit()
+    return get_settings(db)
+
+
+@app.post("/api/admin-upload/{kind}")
+async def upload(kind: str, file: UploadFile = File(...), admin: Admin = Depends(current_admin)):
+    data = await file.read()
+    if len(data) > 40 * 1024 * 1024:
+        raise HTTPException(413, "Файл больше 40 МБ")
+    try:
+        if kind == "artwork":
+            return images.process_artwork(data)
+        if kind == "photo":
+            return images.process_simple(data, "photos")
+        if kind == "texture":
+            return images.process_simple(data, "textures", max_side=2048)
+        if kind == "promo":
+            return images.process_simple(data, "promos", max_side=1400)
+    except Exception:
+        raise HTTPException(400, "Не получилось открыть картинку. Нужен PNG, JPG или WEBP.")
+    raise HTTPException(404)
+
+
+@app.post("/api/admin-bot/setup")
+async def bot_setup(admin: Admin = Depends(current_admin)):
+    """Подключает бота к витрине: webhook для /start и кнопка меню «Витрина»."""
+    if not PUBLIC_URL:
+        raise HTTPException(400, "Задайте переменную PUBLIC_URL (адрес сервиса на Railway)")
+    r1 = await tg.call("setWebhook", url=f"{PUBLIC_URL}/bot/webhook/{WEBHOOK_SECRET}",
+                       allowed_updates=["message"], drop_pending_updates=True)
+    r2 = await tg.call("setChatMenuButton",
+                       menu_button={"type": "web_app", "text": "Витрина", "web_app": {"url": f"{PUBLIC_URL}/app/"}})
+    return {"webhook": r1, "menu_button": r2}
