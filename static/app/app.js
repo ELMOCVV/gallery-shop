@@ -222,6 +222,7 @@
       ph.map((x, i) => `<button class="${S.photo === i ? 'on' : ''}" data-i="${i}"><img src="${x.thumb || x.url}" alt=""></button>`).join('') : '';
     $('photoView').hidden = S.photo == null;
     $('viewSwitch').hidden = S.photo != null;
+    $('dimLabel').style.visibility = S.photo == null ? '' : 'hidden';
     if (S.photo != null) $('photoView').src = ph[S.photo].url;
   }
   $('photos').onclick = e => {
