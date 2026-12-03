@@ -7,6 +7,7 @@ from PIL import Image, ImageOps
 
 from . import storage
 
+Image.MAX_IMAGE_PIXELS = 80_000_000   # защита от «картинок-бомб» огромного разрешения
 MAX_ORIG = 3000
 LARGE = 1600
 THUMB = 600

@@ -2,32 +2,62 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const TOKEN_KEY = 'adm_token';
+  const tg = window.Telegram && Telegram.WebApp && Telegram.WebApp.initData ? Telegram.WebApp : null;
+  const TOUCH = matchMedia('(pointer: coarse)').matches;
   let D = null;            // все данные админки
   let section = 'products';
 
-  // ---------------- утилиты ----------------
-  const token = {
-    get() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return token.mem || ''; } },
-    set(v) { token.mem = v; try { v ? localStorage.setItem(TOKEN_KEY, v) : localStorage.removeItem(TOKEN_KEY); } catch (e) { } },
-  };
+  // ---------------- запросы ----------------
+  // Внутри Mini App: каждый запрос подписан Telegram (заголовок с initData), токенов нет вообще.
+  // На компьютере: HttpOnly-cookie, её не видит даже наш JS; заголовок X-Requested-With — защита от CSRF.
+  function authHeaders(extra = {}) {
+    const h = { 'X-Requested-With': 'gallery-admin', ...extra };
+    if (tg) h['X-Telegram-Init-Data'] = tg.initData;
+    return h;
+  }
   async function api(method, path, body) {
     const r = await fetch(path, {
-      method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token.get() },
+      method, credentials: 'same-origin', headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (r.status === 401) { showLogin(); throw new Error('Нужно войти'); }
+    if (r.status === 403 && tg) { showDenied(); throw new Error('Нет доступа'); }
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail || 'Ошибка ' + r.status);
     return d;
   }
   async function upload(kind, file) {
     const fd = new FormData(); fd.append('file', file);
-    const r = await fetch('/api/admin-upload/' + kind, { method: 'POST', headers: { Authorization: 'Bearer ' + token.get() }, body: fd });
+    const r = await fetch('/api/admin-upload/' + kind, { method: 'POST', credentials: 'same-origin', headers: authHeaders(), body: fd });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.detail || 'Не удалось загрузить');
     return d;
   }
+
+  // ---------------- диалоги (свои: системные confirm/prompt в Telegram работают не везде) ----------------
+  function dialog({ text, input = null, ok = 'Да', cancel = 'Отмена', danger = false }) {
+    return new Promise(resolve => {
+      const box = $('dlg');
+      box.innerHTML = `<div class="dlg-box"><p>${esc(text)}</p>
+        ${input !== null ? `<input id="dlgInput" placeholder="${esc(input)}">` : ''}
+        <div class="row" style="justify-content:flex-end;margin-top:14px">
+          <button class="btn sec" data-r="0">${esc(cancel)}</button>
+          <button class="btn ${danger ? 'red' : ''}" data-r="1">${esc(ok)}</button></div></div>`;
+      box.hidden = false;
+      const inp = $('dlgInput');
+      if (inp) setTimeout(() => inp.focus(), 50);
+      const done = v => { box.hidden = true; box.innerHTML = ''; resolve(v); };
+      box.onclick = e => {
+        const b = e.target.closest('[data-r]');
+        if (b) done(b.dataset.r === '1' ? (inp ? inp.value.trim() || null : true) : (inp ? null : false));
+        else if (e.target === box) done(inp ? null : false);
+      };
+      if (inp) inp.onkeydown = e => { if (e.key === 'Enter') done(inp.value.trim() || null); };
+    });
+  }
+  const ask = (text, opts = {}) => dialog({ text, ...opts });
+  const askText = (text, placeholder) => dialog({ text, input: placeholder, ok: 'Добавить' });
+
   function toast(m) { const t = $('toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2500); }
   const fail = e => toast('⚠️ ' + (e.message || e));
   function fields(root) {
@@ -56,10 +86,27 @@
   }
   function openModal(html) { $('modalBox').innerHTML = html; $('modal').hidden = false; document.body.style.overflow = 'hidden'; }
   function closeModal() { $('modal').hidden = true; $('modalBox').innerHTML = ''; document.body.style.overflow = ''; }
-  $('modal').addEventListener('mousedown', e => { if (e.target === $('modal') && confirm('Закрыть без сохранения?')) closeModal(); });
+  $('modal').addEventListener('mousedown', async e => { if (e.target === $('modal') && await ask('Закрыть без сохранения?')) closeModal(); });
+
+  // ---------------- Telegram: кнопка «Назад», цвета ----------------
+  if (tg) {
+    document.body.classList.add('in-tg');
+    try { tg.expand(); tg.setHeaderColor('#1d1b18'); tg.setBackgroundColor('#f5f3ef'); } catch (e) { }
+    tg.BackButton.show();
+    tg.BackButton.onClick(async () => {
+      if (!$('dlg').hidden) return;
+      if (!$('modal').hidden) { if (await ask('Закрыть без сохранения?')) closeModal(); return; }
+      location.href = '/app/';
+    });
+  }
 
   // ---------------- вход ----------------
+  function showDenied() {
+    $('appRoot').hidden = true; $('login').hidden = false;
+    $('login').querySelector('.login-card').innerHTML = '<h1>Нет доступа</h1><p>Этого аккаунта нет в списке админов.</p><a class="btn" href="/app/">Вернуться в витрину</a>';
+  }
   async function showLogin() {
+    if (tg) return showDenied();          // в Mini App вход не нужен: подпись Telegram уже есть
     $('appRoot').hidden = true; $('login').hidden = false;
     const cfg = await (await fetch('/api/admin/config')).json().catch(() => ({}));
     $('devLogin').hidden = !cfg.dev_login;
@@ -76,21 +123,25 @@
   }
   window.onTelegramAuth = async user => {
     try {
-      const r = await fetch('/api/admin/login/widget', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(user) });
+      const r = await fetch('/api/admin/login/widget', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(user) });
       const d = await r.json();
       if (!r.ok) throw new Error(d.detail);
-      token.set(d.token); start();
+      start();
     } catch (e) { $('loginErr').textContent = e.message || 'Не удалось войти'; }
   };
-  $('devLogin').onclick = async () => { const d = await (await fetch('/api/admin/login/dev', { method: 'POST' })).json(); token.set(d.token); start(); };
-  $('logout').onclick = () => { token.set(''); showLogin(); };
+  $('devLogin').onclick = async () => { await fetch('/api/admin/login/dev', { method: 'POST', credentials: 'same-origin' }); start(); };
+  $('logout').onclick = async () => {
+    if (tg) { location.href = '/app/'; return; }
+    const everywhere = await ask('Выйти на всех компьютерах сразу? «Нет» — выйти только здесь.', { ok: 'Везде', cancel: 'Только здесь' });
+    try { await api('POST', '/api/admin/logout' + (everywhere ? '?everywhere=true' : '')); } catch (e) { }
+    location.reload();
+  };
 
   async function start() {
-    const m = /#t=([^&]+)/.exec(location.hash);
-    if (m) { token.set(decodeURIComponent(m[1])); history.replaceState(null, '', location.pathname); }
-    if (!token.get()) return showLogin();
+    if (location.hash.includes('t=')) history.replaceState(null, '', location.pathname);  // старые ссылки с токеном
     try { await reload(); } catch (e) { return; }
     $('login').hidden = true; $('appRoot').hidden = false;
+    if (tg) $('logout').textContent = '← В витрину';
   }
   async function reload() {
     D = await api('GET', '/api/admin/data');
@@ -165,7 +216,7 @@
         toast('Сохранено'); await reload();
       } else if (b.dataset.del) {
         const [ent, id] = b.dataset.del.split(':');
-        if (!confirm(b.dataset.confirm || 'Удалить?')) return;
+        if (!await ask(b.dataset.confirm || 'Удалить?', { ok: 'Удалить', danger: true })) return;
         await api('DELETE', `/api/admin/${ent}/${id}`);
         toast('Удалено'); await reload();
       } else if (b.dataset.add) {
@@ -246,7 +297,7 @@
         <button class="btn sec" id="peCancel">Отмена</button><button class="btn" id="peSave">Сохранить</button></div>
       <div class="pe">
         <div>
-          <div class="drop" id="peDrop">Перетащите сюда картинку (PNG / JPG)<br><span class="muted">или нажмите, чтобы выбрать файл</span>
+          <div class="drop" id="peDrop">${TOUCH ? 'Нажмите, чтобы выбрать картинку' : 'Перетащите сюда картинку (PNG / JPG)<br><span class="muted">или нажмите, чтобы выбрать файл</span>'}
             <input type="file" id="peFile" accept="image/*" hidden></div>
           <div class="stage" style="margin-top:10px"><canvas id="peCanvas"></canvas>
             <button class="btn sm sec tilt" id="peTilt">В наклоне</button></div>
@@ -339,7 +390,7 @@
       renderPrices(); renderPvOpts(); drawPreview();
     });
     $('peOpts').querySelectorAll('[data-newsize]').forEach(b => b.onclick = async () => {
-      const name = prompt('Размер в см, например: 55×65');
+      const name = await askText('Новый размер в см', 'например: 55×65');
       if (!name) return;
       const nums = name.match(/\d+(?:[.,]\d+)?/g);
       if (!nums || nums.length < 2) return toast('Нужно два числа, например 55×65');
@@ -440,8 +491,8 @@
     const custom = $('peBadgeCustom').value.split(',').map(s => s.trim()).filter(Boolean);
     const keys = new Set(priceCombos().map(c => c.key));
     const prices = Object.fromEntries(Object.entries(E.prices).filter(([k, v]) => keys.has(k) && v > 0));
-    if (!E.image_key && !confirm('Картинка не загружена. Сохранить без неё?')) return;
-    if (!Object.keys(prices).length && !confirm('Не указана ни одна цена — товар нельзя будет заказать. Сохранить?')) return;
+    if (!E.image_key && !await ask('Картинка не загружена. Сохранить без неё?')) return;
+    if (!Object.keys(prices).length && !await ask('Не указана ни одна цена — товар нельзя будет заказать. Сохранить?')) return;
     const body = {
       title, description: $('peDesc').value, type_id: E.type_id, category_id: $('peCat').value ? +$('peCat').value : null,
       is_active: $('peActive').checked,
@@ -519,7 +570,7 @@
   function optionCard(o, otherVals, oi) {
     const head = o.kind === 'size' ? '<th>Ширина, см</th><th>Высота, см</th>' : o.kind === 'frame' ? '<th>Рамка</th>' : '<th>Описание для покупателя</th>';
     const cells = v => o.kind === 'size'
-      ? `<td><input type="number" step="0.1" data-f="width_cm" value="${v.width_cm ?? ''}"></td><td><input type="number" step="0.1" data-f="height_cm" value="${v.height_cm ?? ''}"></td>`
+      ? `<td data-label="Ширина, см"><input type="number" step="0.1" data-f="width_cm" value="${v.width_cm ?? ''}"></td><td data-label="Высота, см"><input type="number" step="0.1" data-f="height_cm" value="${v.height_cm ?? ''}"></td>`
       : o.kind === 'frame'
         ? `<td><select data-f="frame_id" data-int>${opt('', '— выберите —', v.frame_id)}${D.frames.map(f => opt(f.id, f.name, v.frame_id)).join('')}</select></td>`
         : `<td><input data-f="description" value="${esc(v.description)}"></td>`;
@@ -538,7 +589,7 @@
       <table class="t" style="margin-top:8px"><thead><tr><th style="width:56px"></th><th>Значение</th>${head}${delta ? '<th>Доплата</th>' : ''}<th></th></tr></thead>
         <tbody data-sortable="values">
         ${o.values.map((v, vi) => `<tr data-row data-id="${v.id}"><td>${grip(vi + 1)}</td><td><input data-f="name" value="${esc(v.name)}"></td>${cells(v)}
-          ${delta ? `<td><input type="number" data-f="price_delta" value="${v.price_delta || 0}" style="width:90px"></td>` : ''}
+          ${delta ? `<td data-label="Доплата"><input type="number" data-f="price_delta" value="${v.price_delta || 0}" style="width:90px"></td>` : ''}
           <td class="act"><button class="btn sm sec" data-save="values:${v.id}">Сохранить</button>
             <button class="btn danger" data-del="values:${v.id}" data-confirm="Удалить «${esc(v.name)}»? Оно пропадёт у всех товаров.">×</button></td></tr>`).join('')}
         </tbody><tbody>

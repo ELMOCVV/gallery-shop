@@ -3,16 +3,17 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import Body, Depends, FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import images, storage, tg
-from .auth import current_admin, make_token
+from .auth import (clear_session_cookie, client_ip, current_admin, find_admin, rate_limit,
+                   set_session_cookie)
 from .config import BASE_DIR, BOT_TOKEN, DEV_LOGIN, MANAGER_USERNAME, PUBLIC_URL
 from .db import Base, SessionLocal, engine, get_db
-from .logic import (active_promos, categories, frames_list, get_settings, is_admin, product_dict,
+from .logic import (active_promos, categories, frames_list, get_settings, product_dict,
                     resolve_price, row, type_tree)
 from .models import Admin, Category, Frame, Option, OptionValue, Order, Product, ProductType, Promo, Setting
 from .seed import seed
@@ -33,7 +34,8 @@ def startup():
 def migrate():
     """Добавляет новые колонки в уже существующую базу (create_all этого не делает)."""
     from sqlalchemy import inspect, text
-    new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5"}}
+    new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5"},
+                "admins": {"token_version": "INTEGER DEFAULT 0"}}
     insp = inspect(engine)
     with engine.begin() as conn:
         for table, cols in new_cols.items():
@@ -41,6 +43,26 @@ def migrate():
             for name, ddl in cols.items():
                 if name not in have:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+
+
+# ---------------- заголовки безопасности ----------------
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    resp = await call_next(request)
+    h = resp.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https":
+        h.setdefault("Strict-Transport-Security", "max-age=31536000")
+    path = request.url.path
+    if path.startswith("/api/admin") or path.startswith("/admin"):
+        h["Cache-Control"] = "no-store"
+        # чужой сайт не может встроить админку в свою страницу (кликджекинг); Telegram Web — может
+        h["Content-Security-Policy"] = ("frame-ancestors 'self' https://web.telegram.org "
+                                        "https://*.telegram.org https://telegram.org")
+    return resp
 
 
 # ---------------- страницы ----------------
@@ -88,27 +110,33 @@ def catalog(db: Session = Depends(get_db)):
 
 @app.post("/api/me")
 def me(payload: dict = Body(...), db: Session = Depends(get_db)):
+    """Показывать ли кнопку админки. Сама кнопка ничего не открывает: каждый запрос админки
+    сервер проверяет заново по подписи Telegram."""
     user = tg.verify_init_data(payload.get("init_data", ""))
-    if not user:
-        return {"is_admin": False}
-    admin = is_admin(db, user)
-    if not admin:
-        return {"is_admin": False}
-    if not admin.telegram_id:  # запоминаем id, чтобы бот мог присылать копии заказов
-        admin.telegram_id = user["id"]
-        db.commit()
-    return {"is_admin": True, "token": make_token(admin.id)}
+    return {"is_admin": bool(user and find_admin(db, user))}
 
 
 @app.post("/api/orders")
-async def create_order(payload: dict = Body(...), db: Session = Depends(get_db)):
-    product = db.get(Product, int(payload.get("product_id", 0)))
+async def create_order(request: Request, payload: dict = Body(...), db: Session = Depends(get_db)):
+    # заказ только из Telegram: подпись подтверждает, что это настоящий пользователь
+    user = tg.verify_init_data(payload.get("init_data", ""))
+    if not user or not user.get("id"):
+        raise HTTPException(403, "Откройте витрину в Telegram, чтобы оформить заказ")
+    rate_limit(f"order:{user['id']}", 5, 600)          # не больше 5 заказов за 10 минут с аккаунта
+    rate_limit(f"order-ip:{client_ip(request)}", 20, 600)
+    try:
+        product = db.get(Product, int(payload.get("product_id", 0)))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Неверный товар")
     if not product or not product.is_active:
         raise HTTPException(404, "Товар не найден")
     ptype = next((t for t in type_tree(db) if t["id"] == product.type_id), None)
     if not ptype:
         raise HTTPException(400, "У товара не задан тип")
-    selection = {int(k): int(v) for k, v in (payload.get("selection") or {}).items()}
+    try:
+        selection = {int(k): int(v) for k, v in (payload.get("selection") or {}).items()}
+    except (TypeError, ValueError, AttributeError):
+        raise HTTPException(400, "Неверный вариант")
     price, chosen, err = resolve_price(product, ptype, selection)
     if err:
         raise HTTPException(400, err)
@@ -120,7 +148,6 @@ async def create_order(payload: dict = Body(...), db: Session = Depends(get_db))
     lines.append(f"Цена: {price} {cur}")
     order_text = "\n".join(lines)
 
-    user = tg.verify_init_data(payload.get("init_data", "")) or {}
     order = Order(product_id=product.id, customer=user, text=order_text, price=price)
     db.add(order)
     db.commit()
@@ -146,17 +173,15 @@ async def create_order(payload: dict = Body(...), db: Session = Depends(get_db))
 
 @app.post("/bot/webhook/{secret}")
 async def bot_webhook(secret: str, request: Request, db: Session = Depends(get_db)):
-    if secret != WEBHOOK_SECRET:
+    import hmac as _hmac
+    header = request.headers.get("x-telegram-bot-api-secret-token", "")
+    if not (_hmac.compare_digest(secret, WEBHOOK_SECRET) and _hmac.compare_digest(header, WEBHOOK_SECRET)):
         raise HTTPException(403)
     upd = await request.json()
     msg = upd.get("message") or {}
     chat = msg.get("chat", {})
     if (msg.get("text") or "").startswith("/start") and chat.get("id"):
-        user = msg.get("from", {})
-        admin = is_admin(db, user)
-        if admin and not admin.telegram_id:
-            admin.telegram_id = user["id"]
-            db.commit()
+        find_admin(db, msg.get("from", {}))   # админ без id — привяжется при /start
         s = get_settings(db)
         await tg.call("sendMessage", chat_id=chat["id"],
                       text=f"{s.get('shop_name')}\n{s.get('tagline', '')}\n\nОткройте витрину 👇",
@@ -173,18 +198,20 @@ async def admin_config():
 
 
 @app.post("/api/admin/login/widget")
-def login_widget(data: dict = Body(...), db: Session = Depends(get_db)):
-    user = tg.verify_login_widget(data)
+def login_widget(request: Request, data: dict = Body(...), db: Session = Depends(get_db)):
+    rate_limit(f"login:{client_ip(request)}", 10, 60)
+    user = tg.verify_login_widget(data, max_age=600)     # подпись не старше 10 минут
     if not user:
         raise HTTPException(401, "Подпись Telegram не прошла проверку")
-    admin = is_admin(db, user)
+    admin = find_admin(db, user)
     if not admin:
         raise HTTPException(403, "Этого аккаунта нет в списке админов")
-    admin.telegram_id = admin.telegram_id or user["id"]
     if not admin.username and user.get("username"):
         admin.username = user["username"]
-    db.commit()
-    return {"token": make_token(admin.id)}
+        db.commit()
+    resp = JSONResponse({"ok": True})
+    set_session_cookie(resp, admin)
+    return resp
 
 
 @app.post("/api/admin/login/dev")
@@ -192,7 +219,19 @@ def login_dev(db: Session = Depends(get_db)):
     if not DEV_LOGIN:
         raise HTTPException(404)
     admin = db.scalars(select(Admin).limit(1)).first()
-    return {"token": make_token(admin.id)}
+    resp = JSONResponse({"ok": True})
+    set_session_cookie(resp, admin)
+    return resp
+
+
+@app.post("/api/admin/logout")
+def logout(everywhere: bool = False, admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    if everywhere:  # все сессии на всех компьютерах становятся недействительными
+        admin.token_version = (admin.token_version or 0) + 1
+        db.commit()
+    resp = JSONResponse({"ok": True})
+    clear_session_cookie(resp)
+    return resp
 
 
 # ---------------- админка: данные ----------------
@@ -236,7 +275,7 @@ def admin_data(admin: Admin = Depends(current_admin), db: Session = Depends(get_
 
 
 def _clean(model, data: dict) -> dict:
-    cols = {c.name for c in model.__table__.columns} - {"id", "created_at"}
+    cols = {c.name for c in model.__table__.columns} - {"id", "created_at", "token_version"}
     out = {k: v for k, v in data.items() if k in cols}
     if model is Product and "photo_keys" in data:
         out["photos"] = data["photo_keys"]
@@ -356,8 +395,8 @@ def save_settings(data: dict = Body(...), admin: Admin = Depends(current_admin),
 @app.post("/api/admin-upload/{kind}")
 async def upload(kind: str, file: UploadFile = File(...), admin: Admin = Depends(current_admin)):
     data = await file.read()
-    if len(data) > 40 * 1024 * 1024:
-        raise HTTPException(413, "Файл больше 40 МБ")
+    if len(data) > 25 * 1024 * 1024:
+        raise HTTPException(413, "Файл больше 25 МБ")
     try:
         if kind == "artwork":
             return images.process_artwork(data)
@@ -379,7 +418,7 @@ async def bot_setup(admin: Admin = Depends(current_admin)):
     """Подключает бота к витрине: webhook для /start и кнопка меню «Витрина»."""
     if not PUBLIC_URL:
         raise HTTPException(400, "Задайте переменную PUBLIC_URL (адрес сервиса на Railway)")
-    r1 = await tg.call("setWebhook", url=f"{PUBLIC_URL}/bot/webhook/{WEBHOOK_SECRET}",
+    r1 = await tg.call("setWebhook", url=f"{PUBLIC_URL}/bot/webhook/{WEBHOOK_SECRET}", secret_token=WEBHOOK_SECRET,
                        allowed_updates=["message"], drop_pending_updates=True)
     r2 = await tg.call("setChatMenuButton",
                        menu_button={"type": "web_app", "text": "Витрина", "web_app": {"url": f"{PUBLIC_URL}/app/"}})

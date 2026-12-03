@@ -119,6 +119,7 @@ class Admin(Base):
     username: Mapped[str | None] = mapped_column(String(80), nullable=True)
     name: Mapped[str] = mapped_column(String(120), default="")
     notify: Mapped[bool] = mapped_column(Boolean, default=True)       # получать копии заказов
+    token_version: Mapped[int] = mapped_column(Integer, default=0)    # +1 = отозвать все сессии
 
 
 class Order(Base):

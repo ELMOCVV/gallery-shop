@@ -48,8 +48,9 @@
     try {
       const r = await (await fetch('/api/me', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ init_data: tg.initData }) })).json();
       if (r.is_admin) {
+        // админка открывается здесь же, внутри Mini App; доступ сервер проверяет на каждый запрос
         $('btnAdmin').hidden = false;
-        $('btnAdmin').onclick = () => tg.openLink(`${location.origin}/admin/#t=${r.token}`);
+        $('btnAdmin').onclick = () => { location.href = '/admin/'; };
       }
     } catch (e) { }
   }

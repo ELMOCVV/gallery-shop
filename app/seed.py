@@ -9,15 +9,14 @@ from .models import Admin, Category, Frame, Option, OptionValue, Product, Produc
 
 
 def ensure_admins(db: Session):
-    existing = db.scalars(select(Admin)).all()
-    ids = {a.telegram_id for a in existing if a.telegram_id}
-    names = {(a.username or "").lower() for a in existing}
+    """Админы из переменных добавляются ТОЛЬКО в пустую базу. Дальше список ведётся в админке —
+    иначе удалённый админ возвращался бы после каждого перезапуска."""
+    if db.scalar(select(Admin.id).limit(1)):
+        return
     for i in ADMIN_IDS:
-        if i not in ids:
-            db.add(Admin(telegram_id=i, name=f"id {i}"))
+        db.add(Admin(telegram_id=i, name=f"id {i}"))
     for u in ADMIN_USERNAMES:
-        if u not in names:
-            db.add(Admin(username=u, name="@" + u))
+        db.add(Admin(username=u, name="@" + u))
     db.commit()
 
 

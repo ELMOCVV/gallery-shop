@@ -127,12 +127,3 @@ def resolve_price(product: Product, ptype: dict, selection: dict[int, int]):
     if not base:
         return None, chosen, "Такой вариант недоступен"
     return int(base) + delta, chosen, None
-
-
-def is_admin(db: Session, user: dict) -> Admin | None:
-    uid = user.get("id")
-    uname = (user.get("username") or "").lower()
-    for a in db.scalars(select(Admin)):
-        if (a.telegram_id and a.telegram_id == uid) or (a.username and uname and a.username.lower() == uname):
-            return a
-    return None

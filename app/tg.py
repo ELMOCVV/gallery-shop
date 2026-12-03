@@ -24,7 +24,10 @@ def verify_init_data(init_data: str, max_age: int = 86400) -> dict | None:
     calc = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(calc, received):
         return None
-    if time.time() - int(pairs.get("auth_date", "0")) > max_age:
+    try:
+        if time.time() - int(pairs.get("auth_date", "0")) > max_age:
+            return None
+    except ValueError:
         return None
     try:
         return json.loads(pairs.get("user", "{}"))
@@ -43,7 +46,11 @@ def verify_login_widget(data: dict, max_age: int = 86400) -> dict | None:
     calc = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(calc, received):
         return None
-    if time.time() - int(data.get("auth_date", "0")) > max_age:
+    try:
+        if time.time() - int(data.get("auth_date", "0")) > max_age:
+            return None
+        int(data["id"])
+    except (ValueError, KeyError):
         return None
     return {"id": int(data["id"]), "username": data.get("username", ""),
             "first_name": data.get("first_name", ""), "last_name": data.get("last_name", "")}

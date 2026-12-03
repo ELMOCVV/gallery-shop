@@ -120,3 +120,62 @@ tr.dragging td { background: #fff8ea; }
 .crop-box { position: absolute; box-shadow: 0 0 0 9999px rgba(0,0,0,.55); outline: 2px solid #fff; outline-offset: -1px; pointer-events: none; transition: all .15s; }
 .dot { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--acc2); border: 2px solid #fff; box-shadow: 0 1px 6px rgba(0,0,0,.5); pointer-events: none; }
 .focus-warn { font-size: 12px; color: #7a5d22; margin-top: 6px; }
+
+/* свои диалоги */
+.dlg { position: fixed; inset: 0; z-index: 90; background: rgba(20,16,10,.45); display: grid; place-items: center; padding: 16px; }
+.dlg-box { background: var(--panel); border-radius: 16px; padding: 18px; width: min(380px, 100%); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+.dlg-box p { margin: 0 0 10px; font-size: 15px; }
+.btn.red { background: var(--red); }
+
+/* ===================== телефон (админка внутри Mini App) ===================== */
+@media (max-width: 760px) {
+  body { font-size: 15px; }
+  .layout { display: block; }
+  .side { position: sticky; top: 0; z-index: 30; height: auto; padding: 8px 0 0; flex-direction: column; }
+  .logo { padding: 2px 14px 6px; font-size: 16px; }
+  .side nav { display: flex; overflow-x: auto; gap: 6px; padding: 0 12px 8px; scrollbar-width: none; }
+  .side nav::-webkit-scrollbar { display: none; }
+  .side nav a { flex: none; white-space: nowrap; margin: 0; padding: 7px 12px; background: #2a2723; }
+  .side-foot { position: absolute; top: 4px; right: 10px; display: flex; gap: 12px; padding: 4px; }
+  .side-foot a[target] { display: none; }
+  .main { padding: 14px 12px calc(40px + env(safe-area-inset-bottom)); }
+  .head { flex-wrap: wrap; gap: 8px; }
+  .head h2 { font-size: 20px; flex-basis: 100%; }
+  .head input { flex: 1; width: auto !important; }
+  .grid2, .grid3 { grid-template-columns: 1fr; }
+  label.f[style*="span"] { grid-column: auto !important; }
+  .panel { padding: 14px; border-radius: 12px; }
+  input, select, textarea { font-size: 16px !important; }   /* иначе iOS приближает экран при вводе */
+
+  /* таблицы → карточки */
+  table.t, table.t thead, table.t tbody, table.t tr, table.t td { display: block; width: 100%; }
+  table.t thead { display: none; }
+  table.t { border: 0; background: none; }
+  table.t tr { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px;
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  table.t td { border: 0; padding: 0; width: auto; flex: 1 1 140px; }
+  table.t td:empty { display: none; }
+  table.t td.act { flex-basis: 100%; text-align: left; display: flex; gap: 6px; align-items: center; }
+  table.t td:has(> .drag) { flex: 0 0 auto; }
+  .t img.th { width: 64px; height: 64px; }
+  .prices td input { width: 100%; }
+
+  .cat-row { flex-wrap: wrap; }
+  .cat-row > input, .cat-row > select { max-width: none; flex: 1 1 140px; }
+  .cat-children { padding-left: 16px; }
+  .opt-card .row > * { flex: 1 1 140px; max-width: none !important; }
+  .opt-card .row > .drag { flex: 0 0 auto; }
+
+  /* редактор товара на весь экран */
+  .modal { padding: 0; place-items: stretch; }
+  .modal-box { border-radius: 0; min-height: 100%; padding: 14px 12px calc(30px + env(safe-area-inset-bottom)); }
+  .pe { grid-template-columns: 1fr; }
+  .stage { height: 300px; }
+  .modal .head { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0; margin: -6px 0 10px; }
+  .drop { padding: 22px 12px; }
+  .frame-prev { width: 100px; height: 80px; }
+  .drag { padding: 10px; font-size: 20px; }  /* удобнее хватать пальцем */
+}
+@media (max-width: 760px) {
+  table.t td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 600; margin-bottom: 3px; }
+}
