@@ -91,3 +91,4 @@ table.t { width: 100%; border-collapse: collapse; background: var(--panel); bord
 .order-text { white-space: pre-line; font-size: 13px; }
 .cat-tree .child td:first-child { padding-left: 36px; }
 .t select { min-width: 110px; }
+.link-row { flex-wrap: nowrap; } .link-row .l-url { flex: 1; width: auto; }

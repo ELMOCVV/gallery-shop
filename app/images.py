@@ -63,6 +63,16 @@ def process_simple(data: bytes, folder: str, max_side: int = 1600, keep_png: boo
     return {"key": key, "thumb": thumb, "w": img.width, "h": img.height}
 
 
+def process_avatar(data: bytes) -> dict:
+    """Аватарка магазина: квадрат по центру, 400px."""
+    img = _to_rgb(ImageOps.exif_transpose(Image.open(io.BytesIO(data))))
+    side = min(img.size)
+    img = img.crop(((img.width - side) // 2, (img.height - side) // 2,
+                    (img.width - side) // 2 + side, (img.height - side) // 2 + side)).resize((400, 400), Image.LANCZOS)
+    key = storage.put(f"avatars/{uuid.uuid4().hex}.jpg", _jpeg(img, 88))
+    return {"key": key, "thumb": key, "w": 400, "h": 400}
+
+
 # ---------- тестовые текстуры рамок ----------
 # Текстура — горизонтальная полоса: по длине идёт волокно, по высоте — профиль рамки
 # (верх полосы = внешний край, низ = край у картины).

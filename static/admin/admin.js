@@ -143,7 +143,7 @@
       rowEl.querySelector(`[data-f="${inp.dataset.target}"]`).value = r.key;
       const prev = rowEl.querySelector('[data-preview]');
       if (prev) prev.style.backgroundImage = `url('/media/${r.thumb || r.key}')`;
-      toast('Загружено — не забудьте сохранить');
+      toast(inp.dataset.upload === 'avatar' ? 'Загружено — нажмите «Сохранить настройки»' : 'Загружено — не забудьте сохранить');
     } catch (err) { fail(err); }
   });
 
@@ -556,7 +556,16 @@
   SECTIONS.settings = () => {
     const s = D.settings;
     return `<div class="head"><h2>Настройки</h2></div>
-    <div class="panel" id="setPanel"><h3>Магазин</h3>
+    <div class="panel" id="setPanel" data-row><h3>Магазин</h3>
+      <div class="row" style="margin-bottom:14px;gap:14px">
+        <span class="sw" data-preview style="width:72px;height:72px;background-size:cover;background-position:center;background-image:url('${esc(s.avatar_url)}')"></span>
+        <div><div style="font-weight:700">Аватарка магазина</div>
+          <div class="muted">Кружок в шапке витрины. Квадратная картинка, обрежется по центру.</div>
+          <div class="row" style="margin-top:6px">
+            <label class="btn sm sec">Загрузить<input type="file" accept="image/*" data-upload="avatar" data-target="avatar" hidden></label>
+            ${s.avatar ? '<button class="btn sm danger" id="avatarReset">Вернуть стандартную</button>' : ''}</div></div>
+        <input type="hidden" data-f="avatar" value="${esc(s.avatar || '')}">
+      </div>
       <div class="grid2">
         <label class="f">Название<input data-f="shop_name" value="${esc(s.shop_name)}"></label>
         <label class="f">Подзаголовок<input data-f="tagline" value="${esc(s.tagline)}"></label>
@@ -577,6 +586,11 @@
   };
   const linkRow = l => `<div class="row link-row" style="margin-bottom:6px"><input class="l-title" value="${esc(l.title)}" placeholder="Название" style="max-width:220px"><input class="l-url" value="${esc(l.url)}" placeholder="https://"><button class="btn danger l-del">×</button></div>`;
   afterRender.settings = () => {
+    if ($('avatarReset')) $('avatarReset').onclick = () => {
+      document.querySelector('[data-f=avatar]').value = '';
+      document.querySelector('#setPanel [data-preview]').style.backgroundImage = "url('/app/avatar.jpg')";
+      toast('Нажмите «Сохранить настройки»');
+    };
     $('linkAdd').onclick = () => $('linksBox').insertAdjacentHTML('beforeend', linkRow({ title: '', url: '' }));
     $('linksBox').onclick = e => e.target.classList.contains('l-del') && e.target.closest('.link-row').remove();
     $('setSave').onclick = async () => {

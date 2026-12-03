@@ -17,6 +17,7 @@ DEFAULT_SETTINGS = {
         {"title": "Отзывы", "url": "https://t.me/"},
     ],
     "currency": "грн",
+    "avatar": "",  # ключ в хранилище; пусто = логотип по умолчанию static/app/avatar.jpg
 }
 
 
@@ -32,6 +33,7 @@ def get_settings(db: Session) -> dict:
     out = dict(DEFAULT_SETTINGS)
     for s in db.scalars(select(Setting)):
         out[s.key] = s.value
+    out["avatar_url"] = media_url(out["avatar"]) if out.get("avatar") else "/app/avatar.jpg"
     return out
 
 

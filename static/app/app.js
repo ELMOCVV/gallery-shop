@@ -32,6 +32,7 @@
     const st = S.data.settings;
     $('shopName').textContent = st.shop_name || 'Галерея';
     $('shopTag').textContent = st.tagline || '';
+    if (st.avatar_url) { $('shopAvatar').src = st.avatar_url; $('aboutAvatar').src = st.avatar_url; }
     document.title = st.shop_name || 'Галерея';
     renderPromo(); renderCats(); renderGrid();
     checkAdmin();
@@ -190,6 +191,7 @@
     document.querySelectorAll('#viewSwitch button').forEach(b => b.classList.toggle('on', b.dataset.view === 'front'));
     renderPhotos();
     openSheet('product');
+    setupStage();
     S.img = await Mockup.loadImage(p.large_url || p.image_url);
     renderOptions();
   }
@@ -283,13 +285,38 @@
       $('dimLabel').textContent = `${w}×${h} см`;
     } else $('dimLabel').textContent = '';
   }
+  // ---------- липкое превью ----------
+  // Сцена прокручивается вверх, пока не останется ~половина, дальше прилипает.
+  // Картина при этом плавно уменьшается и остаётся в видимой части — выбор опций видно сразу.
+  function setupStage() {
+    const st = $('stage');
+    st.style.removeProperty('--stage-h');
+    const full = st.offsetHeight;
+    const min = Math.max(190, Math.round(full * 0.52));
+    st.style.setProperty('--stage-h', full + 'px');
+    st.style.setProperty('--collapse', (full - min) + 'px');
+    st.dataset.full = full; st.dataset.min = min;
+    onSheetScroll();
+  }
+  function onSheetScroll() {
+    const st = $('stage');
+    const full = +st.dataset.full, min = +st.dataset.min;
+    if (!full) return;
+    const off = Math.min(Math.max($('product').scrollTop, 0), full - min);
+    const s = (full - off) / full;
+    st.style.setProperty('--off', off + 'px');
+    st.style.setProperty('--s', s.toFixed(4));
+    st.classList.toggle('collapsed', off >= full - min - 1);
+  }
+  $('product').addEventListener('scroll', () => requestAnimationFrame(onSheetScroll), { passive: true });
+
   $('viewSwitch').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     S.view = b.dataset.view;
     document.querySelectorAll('#viewSwitch button').forEach(x => x.classList.toggle('on', x === b));
     draw();
   };
-  window.addEventListener('resize', () => S.product && !$('product').hidden && draw());
+  window.addEventListener('resize', () => { if (S.product && !$('product').hidden) { setupStage(); draw(); } });
   $('productClose').onclick = () => closeSheet('product');
 
   // ---------- заказ ----------

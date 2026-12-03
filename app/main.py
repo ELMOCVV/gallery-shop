@@ -303,6 +303,8 @@ def _404():
 @app.put("/api/admin-settings")
 def save_settings(data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
     for k, v in data.items():
+        if k == "avatar_url":
+            continue
         s = db.get(Setting, k)
         if s:
             s.value = v
@@ -324,6 +326,8 @@ async def upload(kind: str, file: UploadFile = File(...), admin: Admin = Depends
             return images.process_simple(data, "photos")
         if kind == "texture":
             return images.process_simple(data, "textures", max_side=2048)
+        if kind == "avatar":
+            return images.process_avatar(data)
         if kind == "promo":
             return images.process_simple(data, "promos", max_side=1400)
     except Exception:
