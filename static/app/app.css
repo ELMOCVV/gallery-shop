@@ -75,10 +75,10 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px 12px; padding: 4px 16px; }
 @media (min-width: 640px) { .grid { grid-template-columns: repeat(3, 1fr); } }
 .card { background: none; border: 0; padding: 0; text-align: left; animation: cardIn .35s ease both; }
-.card .pic { aspect-ratio: 1 / 1.08; border-radius: 14px; background: radial-gradient(circle at 50% 35%, #f2ede4, var(--wall) 60%, #d6cebf);
+.card .pic { aspect-ratio: 1 / 1.08; border-radius: 14px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .24 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"), radial-gradient(ellipse 80% 60% at 50% 5%, rgba(255,246,228,.8), rgba(255,246,228,0) 70%), radial-gradient(circle at 50% 40%, #efe9df, #e3dbce 60%, #cfc5b4);
   display: grid; place-items: center; position: relative; overflow: hidden; }
-.card .pic img { max-width: 74%; max-height: 74%; display: block; box-shadow: 3px 7px 14px rgba(40,25,10,.38); }
-.card .pic.poster img { border: 5px solid #161412; }
+.card .pic canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .card .badge { position: absolute; top: 8px; left: 8px; }
 .card .t { margin-top: 8px; font-weight: 600; font-size: 14px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card .p { color: var(--gold); font-weight: 700; font-size: 14px; margin-top: 2px; }
@@ -93,9 +93,15 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   animation: sheetIn .28s cubic-bezier(.2,.8,.2,1) both; padding-bottom: calc(96px + var(--safe-b)); }
 @keyframes sheetIn { from { opacity: 0; } }  /* без transform: иначе ломается position:fixed внутри */
 .stage { --off: 0px; --s: 1; position: sticky; top: calc(-1 * var(--collapse, 0px)); z-index: 6;
-  height: var(--stage-h, min(64vh, 460px)); background:
-  radial-gradient(ellipse at 50% 30%, #f6f2ea 0%, var(--wall) 55%, #cfc6b6 100%); overflow: hidden; }
-.stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 9%; background: linear-gradient(#b9ad99, #a99c86); box-shadow: 0 -1px 0 rgba(255,255,255,.5); }
+  height: var(--stage-h, min(64vh, 460px)); overflow: hidden;
+  /* стена: фактура штукатурки + тёплое пятно света сверху + затемнение к краям */
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .24 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse 70% 55% at 50% 8%, rgba(255,246,228,.85) 0%, rgba(255,246,228,0) 70%),
+    radial-gradient(ellipse at 50% 40%, #efe9df 0%, #e3dbce 55%, #c9bfae 100%); }
+.stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 9%;   /* плинтус + пол */
+  background: linear-gradient(#f4efe6 0, #f4efe6 6%, #d9d0c1 7%, #b6a994 9%, #9d8f78 100%);
+  box-shadow: 0 -6px 14px rgba(60,40,20,.10); }
 #mock, #photoView { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 0;
   transform: translateY(var(--off)) scale(var(--s)); will-change: transform; }
 #mock { z-index: 1; }

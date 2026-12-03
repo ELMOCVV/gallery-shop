@@ -231,8 +231,10 @@
     E = p ? JSON.parse(JSON.stringify(p)) : {
       id: null, title: '', description: '', type_id: (D.types[0] || {}).id || null, category_id: null,
       badges: [], is_active: true, sort: 0, enabled_values: [], prices: {}, photo_keys: [],
-      image_key: null, large_key: null, thumb_key: null, image_w: 0, image_h: 0, large_url: null,
+      image_key: null, large_key: null, thumb_key: null, image_w: 0, image_h: 0, large_url: null, crop_x: 0.5, crop_y: 0.5,
     };
+    if (E.crop_x == null) E.crop_x = 0.5;
+    if (E.crop_y == null) E.crop_y = 0.5;
     if (!p) { // новый товар: сразу отмечаем все значения типа (потом можно снять)
       const t = D.types.find(x => x.id === E.type_id);
       if (t) E.enabled_values = t.options.flatMap(o => o.values.map(v => v.id));
@@ -249,6 +251,11 @@
           <div class="stage" style="margin-top:10px"><canvas id="peCanvas"></canvas>
             <button class="btn sm sec tilt" id="peTilt">В наклоне</button></div>
           <div class="pv-opts" id="pvOpts"></div>
+          <div class="focus-wrap" id="focusWrap" hidden>
+            <div class="focus-title">Кадр <span class="muted">— нажмите на главное место картины</span></div>
+            <div class="focus" id="focusBox"><img id="focusImg" alt=""><div class="crop-box" id="cropBox"></div><div class="dot" id="focusDot"></div></div>
+            <div class="focus-warn" id="focusWarn"></div>
+          </div>
           <p class="muted">Превью — так покупатель увидит товар. Переключайте варианты, чтобы проверить все рамки и размеры.</p>
         </div>
         <div>
@@ -308,6 +315,7 @@
       pvImg = await Mockup.loadImage(E.large_url);
       if (!$('peTitle').value) $('peTitle').value = file.name.replace(/\.[^.]+$/, '');
       $('peDrop').innerHTML = `✓ ${esc(file.name)} — ${r.image_w}×${r.image_h}px <span class="muted">(нажмите, чтобы заменить)</span>`;
+      E.crop_x = 0.5; E.crop_y = 0.5;
       drawPreview();
     } catch (err) { fail(err); $('peDrop').innerHTML = 'Перетащите сюда картинку (PNG / JPG)'; }
   }
@@ -395,7 +403,35 @@
     const rp = Shop.renderParams(t, E, pvSel, D.frames);
     let maxCm = 0;
     t.options.forEach(o => o.kind === 'size' && o.values.forEach(v => { if (E.enabled_values.includes(v.id)) maxCm = Math.max(maxCm, v.width_cm || 0, v.height_cm || 0); }));
-    Mockup.render(cv, { img: pvImg, ...rp, maxCm, tilt: pvTilt });
+    Mockup.render(cv, { img: pvImg, ...rp, crop: { x: E.crop_x, y: E.crop_y }, maxCm, tilt: pvTilt });
+    updateFocus(rp);
+  }
+
+  // ---------- кадр: какая часть картинки попадёт на холст ----------
+  function updateFocus(rp) {
+    const wrap = $('focusWrap');
+    if (!wrap) return;
+    if (!pvImg) { wrap.hidden = true; return; }
+    wrap.hidden = false;
+    const fi = $('focusImg');
+    if (fi.src !== pvImg.src) fi.src = pvImg.src;
+    const [W, H] = Mockup.orient(rp.size, pvImg);
+    const cr = Mockup.cropRect(pvImg.width, pvImg.height, W, H, { x: E.crop_x, y: E.crop_y });
+    Object.assign($('cropBox').style, {
+      left: cr.sx / pvImg.width * 100 + '%', top: cr.sy / pvImg.height * 100 + '%',
+      width: cr.sw / pvImg.width * 100 + '%', height: cr.sh / pvImg.height * 100 + '%',
+    });
+    Object.assign($('focusDot').style, { left: E.crop_x * 100 + '%', top: E.crop_y * 100 + '%' });
+    const cut = 1 - (cr.sw * cr.sh) / (pvImg.width * pvImg.height);
+    $('focusWarn').innerHTML = cut > 0.02
+      ? `⚠️ Пропорции картинки не совпадают с размером ${rp.size ? esc(rp.size.name) : ''} — обрежется ~${Math.round(cut * 100)}% (затемнено). Так же будет и при печати.`
+      : '✓ Картинка ложится на этот размер без обрезки.';
+    $('focusBox').onclick = e => {
+      const r = $('focusBox').getBoundingClientRect();
+      E.crop_x = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      E.crop_y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+      drawPreview();
+    };
   }
 
   async function saveProduct() {
@@ -412,6 +448,7 @@
       badges: [...[...document.querySelectorAll('.peBadge:checked')].map(c => c.value), ...custom],
       enabled_values: E.enabled_values, prices, photo_keys: E.photo_keys,
       image_key: E.image_key, large_key: E.large_key, thumb_key: E.thumb_key, image_w: E.image_w, image_h: E.image_h,
+      crop_x: E.crop_x, crop_y: E.crop_y,
     };
     try {
       $('peSave').disabled = true;

@@ -111,3 +111,12 @@ tr.dragging td { background: #fff8ea; }
 .cat-children { display: grid; gap: 6px; padding: 0 12px 0 46px; }
 .cat-children:not(:empty) { padding-bottom: 10px; }
 .cat-children .cat-item { background: #fbf9f5; }
+
+/* кадр */
+.focus-wrap { margin-top: 12px; }
+.focus-title { font-weight: 700; margin-bottom: 6px; }
+.focus { position: relative; overflow: hidden; border-radius: 10px; cursor: crosshair; line-height: 0; background: #222; }
+.focus img { width: 100%; display: block; user-select: none; -webkit-user-drag: none; }
+.crop-box { position: absolute; box-shadow: 0 0 0 9999px rgba(0,0,0,.55); outline: 2px solid #fff; outline-offset: -1px; pointer-events: none; transition: all .15s; }
+.dot { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: var(--acc2); border: 2px solid #fff; box-shadow: 0 1px 6px rgba(0,0,0,.5); pointer-events: none; }
+.focus-warn { font-size: 12px; color: #7a5d22; margin-top: 6px; }

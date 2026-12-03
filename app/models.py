@@ -81,6 +81,8 @@ class Product(Base):
     thumb_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
     image_w: Mapped[int] = mapped_column(Integer, default=0)
     image_h: Mapped[int] = mapped_column(Integer, default=0)
+    crop_x: Mapped[float] = mapped_column(Float, default=0.5)   # главная точка кадра (0..1), вокруг неё обрезка
+    crop_y: Mapped[float] = mapped_column(Float, default=0.5)
     photos: Mapped[list] = mapped_column(JSON, default=list)          # реальные фото: [{"key":..., "thumb":...}]
     enabled_values: Mapped[list] = mapped_column(JSON, default=list)  # id значений, отмеченных галочками
     prices: Mapped[dict] = mapped_column(JSON, default=dict)          # {"12-34": 1500}

@@ -123,16 +123,34 @@
     const list = S.data.products.filter(p => (q ? p.title.toLowerCase().includes(q) : inCategory(p)));
     $('empty').hidden = !!list.length;
     $('grid').innerHTML = list.map((p, i) => {
-      const t = typeOf(p);
       return `<button class="card" data-id="${p.id}" style="animation-delay:${Math.min(i, 12) * 30}ms">
-        <div class="pic ${t && t.base === 'poster' ? 'poster' : ''}">
-          ${p.thumb_url ? `<img src="${p.thumb_url}" alt="" loading="lazy">` : ''}
+        <div class="pic">
+          ${p.thumb_url ? `<canvas data-thumb="${p.id}"></canvas>` : ''}
           ${(p.badges || []).length ? `<div class="badge-wrap badge">${p.badges.map(esc).join(' · ')}</div>` : ''}
         </div>
         <div class="t">${esc(p.title)}</div>
         <div class="p">${p.min_price ? `<small>от</small> ${money(p.min_price)}` : '<small>Цена по запросу</small>'}</div>
       </button>`;
     }).join('');
+    observeThumbs();
+  }
+
+  // Превью в сетке рисуется тем же движком, что и карточка: та же обрезка, рамка и свет.
+  // Рисуем только то, что появилось на экране.
+  const thumbObserver = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+    entries.forEach(en => { if (en.isIntersecting) { thumbObserver.unobserve(en.target); drawThumb(en.target); } });
+  }, { rootMargin: '200px' }) : null;
+  function observeThumbs() {
+    document.querySelectorAll('canvas[data-thumb]').forEach(c => thumbObserver ? thumbObserver.observe(c) : drawThumb(c));
+  }
+  async function drawThumb(cv) {
+    const p = S.data.products.find(x => x.id === +cv.dataset.thumb), t = p && typeOf(p);
+    if (!p) return;
+    const img = await Mockup.loadImage(p.thumb_url);
+    if (!img) return;
+    const init = t ? Shop.initial(t, p) : null;
+    const rp = t && init ? Shop.renderParams(t, p, init.sel, S.data.frames) : { base: 'canvas', size: null, frame: null };
+    Mockup.render(cv, { img, ...rp, crop: { x: p.crop_x, y: p.crop_y }, maxCm: 0, thumb: true });
   }
   $('grid').onclick = e => {
     const c = e.target.closest('.card'); if (!c) return;
@@ -279,7 +297,7 @@
       if (o.kind === 'frame') { const f = S.data.frames.find(x => x.id === v.frame_id); if (f) maxFrame = Math.max(maxFrame, (+f.width_cm || 0) + (+f.mat_cm || 0)); }
     }));
     if (my !== drawToken) return;
-    await Mockup.render($('mock'), { img: S.img, ...rp, maxCm, maxFrameCm: maxFrame, tilt: S.view === 'tilt' });
+    await Mockup.render($('mock'), { img: S.img, ...rp, crop: { x: p.crop_x, y: p.crop_y }, maxCm, maxFrameCm: maxFrame, tilt: S.view === 'tilt' });
     if (rp.size) {
       const [w, h] = Mockup.orient(rp.size, S.img);
       $('dimLabel').textContent = `${w}×${h} см`;

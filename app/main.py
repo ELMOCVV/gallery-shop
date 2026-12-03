@@ -25,8 +25,22 @@ WEBHOOK_SECRET = hashlib.sha256(("wh" + BOT_TOKEN).encode()).hexdigest()[:32]
 @app.on_event("startup")
 def startup():
     Base.metadata.create_all(engine)
+    migrate()
     with SessionLocal() as db:
         seed(db)
+
+
+def migrate():
+    """Добавляет новые колонки в уже существующую базу (create_all этого не делает)."""
+    from sqlalchemy import inspect, text
+    new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5"}}
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, cols in new_cols.items():
+            have = {c["name"] for c in insp.get_columns(table)}
+            for name, ddl in cols.items():
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 
 
 # ---------------- страницы ----------------
