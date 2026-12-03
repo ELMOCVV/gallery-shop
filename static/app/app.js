@@ -358,5 +358,10 @@
     } finally { btn.disabled = false; }
   };
 
+  // затемнение под шапкой — только когда страница прокручена (иначе оно ложится на баннер акции)
+  const onPageScroll = () => document.querySelector('.top').classList.toggle('scrolled', window.scrollY > 8);
+  window.addEventListener('scroll', onPageScroll, { passive: true });
+  onPageScroll();
+
   load().catch(() => { $('grid').innerHTML = ''; toast('Не удалось загрузить каталог'); });
 })();

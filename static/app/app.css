@@ -22,6 +22,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between;
   padding: 12px 16px 8px; background: var(--bg); }
 .top::after { content: ""; position: absolute; left: 0; right: 0; top: calc(100% - 1px); height: 80px; pointer-events: none;
+  opacity: 0; transition: opacity .25s ease;   /* появляется только когда под шапкой есть прокрученный контент */
   /* плавная S-кривая: на стыке с шапкой и в конце нет перелома, поэтому глаз не видит линию */
   background: linear-gradient(to bottom,
     rgba(15,14,13,1.000) 0%, rgba(15,14,13,0.993) 5%, rgba(15,14,13,0.972) 10%, rgba(15,14,13,0.939) 15%,
@@ -30,6 +31,7 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
     rgba(15,14,13,0.352) 60%, rgba(15,14,13,0.282) 65%, rgba(15,14,13,0.216) 70%, rgba(15,14,13,0.156) 75%,
     rgba(15,14,13,0.104) 80%, rgba(15,14,13,0.061) 85%, rgba(15,14,13,0.028) 90%, rgba(15,14,13,0.007) 95%,
     rgba(15,14,13,0.000) 100%); }
+.top.scrolled::after { opacity: 1; }
 .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .avatar { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; flex: none;
   box-shadow: 0 0 0 1.5px rgba(210,173,103,.55), 0 2px 10px rgba(0,0,0,.5); }

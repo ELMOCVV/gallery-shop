@@ -325,7 +325,7 @@
       const depthPx = (opts.frame ? 2.5 : 3.5) * pxPerCm;     // толщина подрамника/рамки
       const shadow = (color, blur, dx, dy) => {
         ctx.save();
-        ctx.shadowColor = color; ctx.shadowBlur = blur; ctx.shadowOffsetX = dx; ctx.shadowOffsetY = dy;
+        ctx.shadowColor = color; ctx.shadowBlur = blur * dpr; ctx.shadowOffsetX = dx * dpr; ctx.shadowOffsetY = dy * dpr;
         ctx.fillStyle = '#000'; ctx.fillRect(X, Y, OW, OH);
         ctx.restore();
       };
@@ -347,16 +347,26 @@
     };
     const side = sideStrip(img, opts, front, depth * dpr, tex);
 
-    // тень
+    // тень на стене. Без ctx.filter (его нет в Safari на iPhone): рисуем фигуру далеко за краем,
+    // а на место выводим только её размытую тень (shadowBlur работает везде)
     const l = proj(-OW / 2, 0), r = proj(OW / 2, 0);
-    ctx.save();
-    ctx.filter = `blur(${Math.max(8, OW * 0.05)}px)`;
-    ctx.fillStyle = 'rgba(30,20,10,0.35)';
-    ctx.beginPath();
-    ctx.moveTo(l.X + 10, cy - OH * l.s / 2 + 14); ctx.lineTo(r.X + 18, cy - OH * r.s / 2 + 16);
-    ctx.lineTo(r.X + 18, cy + OH * r.s / 2 + 22); ctx.lineTo(l.X + 10, cy + OH * l.s / 2 + 20);
-    ctx.fill();
-    ctx.restore();
+    const blurPoly = (pts, color, blur) => {
+      const far = 10000;
+      ctx.save();
+      ctx.shadowColor = color; ctx.shadowBlur = blur * dpr; ctx.shadowOffsetX = far * dpr; ctx.shadowOffsetY = 0;
+      ctx.fillStyle = '#000';
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => i ? ctx.lineTo(x - far, y) : ctx.moveTo(x - far, y));
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    };
+    const sh = Math.max(6, OW * 0.03);
+    blurPoly([[l.X + sh * 0.6, cy - OH * l.s / 2 + sh], [r.X + sh * 1.6, cy - OH * r.s / 2 + sh * 1.2],
+              [r.X + sh * 1.6, cy + OH * r.s / 2 + sh * 1.8], [l.X + sh * 0.6, cy + OH * l.s / 2 + sh * 1.5]],
+             'rgba(40,28,14,0.30)', Math.max(14, OW * 0.07));
+    blurPoly([[l.X + 2, cy - OH * l.s / 2 + 3], [r.X + 5, cy - OH * r.s / 2 + 4],
+              [r.X + 5, cy + OH * r.s / 2 + 6], [l.X + 2, cy + OH * l.s / 2 + 5]],
+             'rgba(25,16,8,0.35)', Math.max(4, depth * 0.8));
 
     const strips = 220;
     // боковая грань (слева — ближе к зрителю)
