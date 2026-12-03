@@ -237,7 +237,14 @@ def _clean(model, data: dict) -> dict:
 @app.post("/api/admin/{entity}")
 def create(entity: str, data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
     model = ENTITIES.get(entity) or _404()
-    obj = model(**_clean(model, data))
+    fields = _clean(model, data)
+    if "sort" in {c.name for c in model.__table__.columns} and "sort" not in data:
+        from sqlalchemy import func
+        if model is Product:   # новый товар — первым в списке
+            fields["sort"] = (db.scalar(select(func.min(Product.sort))) or 0) - 1
+        else:                  # остальное — в конец
+            fields["sort"] = (db.scalar(select(func.max(model.sort))) or 0) + 1
+    obj = model(**fields)
     db.add(obj)
     db.commit()
     return row(obj)
@@ -298,6 +305,24 @@ def _keys(obj) -> set:
 
 def _404():
     raise HTTPException(404)
+
+
+SORTABLE = {"categories", "types", "options", "values", "frames", "products", "promos"}
+
+
+@app.post("/api/admin-reorder/{entity}")
+def reorder(entity: str, data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    """Новый порядок после перетаскивания: ids сверху вниз."""
+    if entity not in SORTABLE:
+        raise HTTPException(404)
+    model = ENTITIES[entity]
+    ids = [int(i) for i in data.get("ids", [])]
+    objs = {o.id: o for o in db.scalars(select(model).where(model.id.in_(ids)))}
+    for pos, oid in enumerate(ids, start=1):
+        if oid in objs:
+            objs[oid].sort = pos
+    db.commit()
+    return {"ok": True}
 
 
 @app.put("/api/admin-settings")

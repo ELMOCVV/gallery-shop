@@ -98,6 +98,50 @@
     render();
   }
 
+  // ---------------- перетаскивание (вместо полей «Порядок») ----------------
+  const grip = n => `<span class="drag" title="Потяните, чтобы переставить">⠿<b>${n}</b></span>`;
+  const itemGrip = item => [...item.querySelectorAll('.drag')].find(g => g.closest('[data-id]') === item);
+  const ids = c => [...c.children].filter(x => x.dataset.id).map(x => +x.dataset.id);
+  function initSortables() {
+    document.querySelectorAll('[data-sortable]').forEach(c => {
+      if (c._sortable) return;
+      c._sortable = true;
+      c.addEventListener('pointerdown', e => startDrag(e, c));
+    });
+  }
+  function startDrag(e, container) {
+    const h = e.target.closest('.drag');
+    if (!h) return;
+    const item = h.closest('[data-id]');
+    if (!item || item.parentElement !== container) return;
+    e.preventDefault(); e.stopPropagation();
+    const before = ids(container).join();
+    item.classList.add('dragging'); document.body.classList.add('sorting');
+    const move = ev => {
+      const y = ev.clientY;
+      if (y < 70) window.scrollBy(0, -14); else if (y > innerHeight - 70) window.scrollBy(0, 14);
+      const items = [...container.children].filter(x => x.dataset.id && x !== item);
+      const target = items.find(x => { const r = x.getBoundingClientRect(); return y < r.top + r.height / 2; });
+      if (target) { if (target !== item.nextElementSibling) container.insertBefore(item, target); }
+      else if (items.length) { const last = items[items.length - 1]; if (last.nextElementSibling !== item) last.after(item); }
+    };
+    const up = async () => {
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      item.classList.remove('dragging'); document.body.classList.remove('sorting');
+      const order = ids(container);
+      [...container.children].filter(x => x.dataset.id).forEach((x, i) => { const g = itemGrip(x); if (g) g.querySelector('b').textContent = i + 1; });
+      if (order.join() === before) return;
+      try {
+        await api('POST', '/api/admin-reorder/' + container.dataset.sortable, { ids: order });
+        D = await api('GET', '/api/admin/data');   // данные обновили, экран не перерисовываем — несохранённые правки целы
+        toast('Порядок сохранён');
+      } catch (err) { fail(err); }
+    };
+    document.addEventListener('pointermove', move);
+    document.addEventListener('pointerup', up);
+  }
+
   // ---------------- навигация ----------------
   $('nav').onclick = e => {
     const a = e.target.closest('a'); if (!a) return;
@@ -106,7 +150,7 @@
     render();
   };
   const SECTIONS = {};
-  function render() { $('main').innerHTML = SECTIONS[section](); afterRender[section] && afterRender[section](); }
+  function render() { $('main').innerHTML = SECTIONS[section](); afterRender[section] && afterRender[section](); initSortables(); }
   const afterRender = {};
 
   // ---------------- общие действия строк: сохранить / удалить / добавить ----------------
@@ -158,8 +202,11 @@
     return `<div class="head"><h2>Товары <span class="muted">${D.products.length}</span></h2>
       <input id="pSearch" placeholder="Поиск по названию" value="${esc(productFilter)}" style="width:240px">
       <button class="btn" id="pAdd">+ Добавить товар</button></div>
-      <table class="t"><tr><th></th><th>Название</th><th>Категория</th><th>Тип</th><th>Цена от</th><th>Метки</th><th></th></tr>
-      ${list.map(p => `<tr class="${p.is_active ? '' : 'off'}">
+      ${q ? '<p class="muted">Во время поиска перетаскивание отключено.</p>' : ''}
+      <table class="t"><thead><tr><th></th><th></th><th>Название</th><th>Категория</th><th>Тип</th><th>Цена от</th><th>Метки</th><th></th></tr></thead>
+      <tbody ${q ? '' : 'data-sortable="products"'}>
+      ${list.map((p, i) => `<tr class="${p.is_active ? '' : 'off'}" data-id="${p.id}">
+        <td>${q ? '' : grip(i + 1)}</td>
         <td>${p.thumb_url ? `<img class="th" src="${p.thumb_url}">` : ''}</td>
         <td><b>${esc(p.title)}</b>${p.is_active ? '' : ' <span class="muted">(скрыт)</span>'}</td>
         <td>${esc(catName(p.category_id))}</td><td>${esc(typeName(p.type_id))}</td>
@@ -167,8 +214,8 @@
         <td>${(p.badges || []).map(b => `<span class="pill">${esc(b)}</span>`).join('')}</td>
         <td class="act"><button class="btn sm sec" data-edit="${p.id}">Изменить</button>
           <button class="btn danger" data-del="products:${p.id}" data-confirm="Удалить товар «${esc(p.title)}»?">Удалить</button></td></tr>`).join('')
-        || '<tr><td colspan="7" class="muted">Товаров пока нет</td></tr>'}
-      </table>`;
+        || '<tr><td colspan="8" class="muted">Товаров пока нет</td></tr>'}
+      </tbody></table>`;
   };
   afterRender.products = () => {
     $('pSearch').oninput = e => { productFilter = e.target.value; const pos = e.target.selectionStart; render(); $('pSearch').focus(); $('pSearch').setSelectionRange(pos, pos); };
@@ -210,7 +257,6 @@
               <label class="f">Название<input id="peTitle" value="${esc(E.title)}" placeholder="Sons of Anarchy №1"></label>
               <label class="f">Категория<select id="peCat">${catOptions(E.category_id)}</select></label>
               <label class="f">Тип товара<select id="peType">${D.types.map(t => opt(t.id, t.name, E.type_id)).join('')}</select></label>
-              <label class="f">Порядок (меньше — выше)<input type="number" id="peSort" value="${E.sort || 0}"></label>
             </div>
             <label class="f" style="margin-top:10px">Описание<textarea id="peDesc" placeholder="Метод нанесения, материалы…">${esc(E.description)}</textarea></label>
             <div class="row" style="margin-top:10px">
@@ -362,7 +408,7 @@
     if (!Object.keys(prices).length && !confirm('Не указана ни одна цена — товар нельзя будет заказать. Сохранить?')) return;
     const body = {
       title, description: $('peDesc').value, type_id: E.type_id, category_id: $('peCat').value ? +$('peCat').value : null,
-      sort: +$('peSort').value || 0, is_active: $('peActive').checked,
+      is_active: $('peActive').checked,
       badges: [...[...document.querySelectorAll('.peBadge:checked')].map(c => c.value), ...custom],
       enabled_values: E.enabled_values, prices, photo_keys: E.photo_keys,
       image_key: E.image_key, large_key: E.large_key, thumb_key: E.thumb_key, image_w: E.image_w, image_h: E.image_h,
@@ -379,22 +425,25 @@
   // =====================================================================
   SECTIONS.categories = () => {
     const tops = D.categories.filter(c => !c.parent_id);
-    const rowH = (c, child) => `<tr data-row class="${child ? 'child' : ''} ${c.is_active ? '' : 'off'}">
-      <td><input data-f="name" value="${esc(c.name)}"></td>
-      <td><select data-f="parent_id" data-int>${catOptions(c.parent_id, true, c.id).replace('— без категории —', '— верхний уровень —')}</select></td>
-      <td><input type="number" data-f="sort" value="${c.sort}" style="width:80px"></td>
-      <td><label class="check"><input type="checkbox" data-f="is_active" ${c.is_active ? 'checked' : ''}>видна</label></td>
-      <td class="act"><span class="muted">${D.products.filter(p => p.category_id === c.id).length} тов.</span>
-        <button class="btn sm sec" data-save="categories:${c.id}">Сохранить</button>
-        <button class="btn danger" data-del="categories:${c.id}" data-confirm="Удалить категорию «${esc(c.name)}»? Товары останутся без категории.">Удалить</button></td></tr>`;
+    const rowH = (c, i) => `<div class="cat-row ${c.is_active ? '' : 'off'}" data-row>
+      ${grip(i + 1)}
+      <input data-f="name" value="${esc(c.name)}">
+      <select data-f="parent_id" data-int>${catOptions(c.parent_id, true, c.id).replace('— без категории —', '— верхний уровень —')}</select>
+      <label class="check"><input type="checkbox" data-f="is_active" ${c.is_active ? 'checked' : ''}>видна</label>
+      <span class="muted">${D.products.filter(p => p.category_id === c.id).length} тов.</span>
+      <button class="btn sm sec" data-save="categories:${c.id}">Сохранить</button>
+      <button class="btn danger" data-del="categories:${c.id}" data-confirm="Удалить категорию «${esc(c.name)}»? Товары останутся без категории.">Удалить</button></div>`;
     return `<div class="head"><h2>Категории</h2></div>
       <div class="panel" data-row><h3>Новая категория</h3><div class="row">
         <input data-f="name" placeholder="Например: Криминал" style="max-width:260px">
         <select data-f="parent_id" data-int style="max-width:260px">${catOptions(null).replace('— без категории —', '— верхний уровень —')}</select>
         <button class="btn" data-add="categories">Добавить</button></div>
         <p class="muted">Подкатегория — выберите родителя. На витрине подкатегории появляются вторым рядом при выборе категории.</p></div>
-      <table class="t cat-tree"><tr><th>Название</th><th>Родитель</th><th>Порядок</th><th></th><th></th></tr>
-      ${tops.map(t => rowH(t) + D.categories.filter(c => c.parent_id === t.id).map(c => rowH(c, true)).join('')).join('')}</table>`;
+      <div class="cat-list" data-sortable="categories">
+      ${tops.map((t, i) => `<div class="cat-item" data-id="${t.id}">${rowH(t, i)}
+        <div class="cat-children" data-sortable="categories">${D.categories.filter(c => c.parent_id === t.id)
+          .map((c, j) => `<div class="cat-item" data-id="${c.id}">${rowH(c, j)}</div>`).join('')}</div></div>`).join('')}</div>
+      <p class="muted">Тяните за ⠿, чтобы поменять порядок. Подкатегории переставляются внутри своей категории.</p>`;
   };
 
   // =====================================================================
@@ -404,33 +453,33 @@
   SECTIONS.types = () => `<div class="head"><h2>Типы товаров и опции</h2></div>
     <p class="muted" style="margin-top:-8px">Тип (Холст, Постер…) → опции (Размер, Версия, Рамка…) → значения. В товаре значения отмечаются галочками,
       а цены задаются на комбинации опций «влияет на цену». Остальные опции могут давать доплату.</p>
-    ${D.types.map(typeCard).join('')}
+    <div data-sortable="types">${D.types.map(typeCard).join('')}</div>
     <div class="panel" data-row><h3>Новый тип товара</h3><div class="row">
       <input data-f="name" placeholder="Например: Модульная картина" style="max-width:260px">
       <select data-f="base" style="max-width:220px">${opt('canvas', 'Основа: холст', 'canvas')}${opt('poster', 'Основа: постер (бумага)', '')}</select>
       <button class="btn" data-add="types">Добавить тип</button></div></div>`;
 
-  function typeCard(t) {
+  function typeCard(t, ti) {
     const typeVals = t.options.flatMap(o => o.values.map(v => ({ ...v, oname: o.name })));
-    return `<div class="panel">
+    return `<div class="panel" data-id="${t.id}">
+      <div class="type-head">${grip(ti + 1)}<b>${esc(t.name)}</b></div>
       <div class="grid3" data-row>
         <label class="f">Название типа<input data-f="name" value="${esc(t.name)}"></label>
         <label class="f">Как рисовать основу<select data-f="base">${opt('canvas', 'Холст (подрамник, фактура)', t.base)}${opt('poster', 'Постер (бумага)', t.base)}</select></label>
-        <label class="f">Порядок<input type="number" data-f="sort" value="${t.sort}"></label>
-        <label class="f" style="grid-column:1/-1">Описание (видно в карточке)<input data-f="description" value="${esc(t.description)}"></label>
+        <label class="f" style="grid-column:span 2">Описание (видно в карточке)<input data-f="description" value="${esc(t.description)}"></label>
         <div class="row"><button class="btn sm" data-save="types:${t.id}">Сохранить тип</button>
           <button class="btn danger" data-del="types:${t.id}" data-confirm="Удалить тип «${esc(t.name)}» со всеми опциями?">Удалить тип</button></div>
       </div>
-      ${t.options.map(o => optionCard(o, typeVals.filter(v => v.option_id !== o.id))).join('')}
+      <div data-sortable="options">${t.options.map((o, oi) => optionCard(o, typeVals.filter(v => v.option_id !== o.id), oi)).join('')}</div>
       <div class="opt-card" data-row><div class="row">
         <input data-f="name" placeholder="Новая опция, например «Цвет рамки»" style="max-width:280px">
         <select data-f="kind" style="max-width:220px">${Object.entries(KIND).map(([k, l]) => opt(k, l, 'choice')).join('')}</select>
         <label class="check"><input type="checkbox" data-f="affects_price">влияет на цену</label>
-        <button class="btn sm" data-add="options" data-extra='{"type_id":${t.id},"sort":${t.options.length + 1}}'>+ Добавить опцию</button></div></div>
+        <button class="btn sm" data-add="options" data-extra='{"type_id":${t.id}}'>+ Добавить опцию</button></div></div>
     </div>`;
   }
 
-  function optionCard(o, otherVals) {
+  function optionCard(o, otherVals, oi) {
     const head = o.kind === 'size' ? '<th>Ширина, см</th><th>Высота, см</th>' : o.kind === 'frame' ? '<th>Рамка</th>' : '<th>Описание для покупателя</th>';
     const cells = v => o.kind === 'size'
       ? `<td><input type="number" step="0.1" data-f="width_cm" value="${v.width_cm ?? ''}"></td><td><input type="number" step="0.1" data-f="height_cm" value="${v.height_cm ?? ''}"></td>`
@@ -438,28 +487,28 @@
         ? `<td><select data-f="frame_id" data-int>${opt('', '— выберите —', v.frame_id)}${D.frames.map(f => opt(f.id, f.name, v.frame_id)).join('')}</select></td>`
         : `<td><input data-f="description" value="${esc(v.description)}"></td>`;
     const delta = !o.affects_price;
-    return `<div class="opt-card">
+    return `<div class="opt-card" data-id="${o.id}">
       <div class="row" data-row>
+        ${grip(oi + 1)}
         <input data-f="name" value="${esc(o.name)}" style="max-width:200px">
         <select data-f="kind" style="max-width:200px">${Object.entries(KIND).map(([k, l]) => opt(k, l, o.kind)).join('')}</select>
         <label class="check"><input type="checkbox" data-f="affects_price" ${o.affects_price ? 'checked' : ''}>влияет на цену</label>
         <select data-f="visible_if_value_id" data-int style="max-width:240px" title="Показывать опцию только при выбранном значении">
           ${opt('', 'показывать всегда', o.visible_if_value_id)}${otherVals.map(v => opt(v.id, `только при: ${v.oname} = ${v.name}`, o.visible_if_value_id)).join('')}</select>
-        <input type="number" data-f="sort" value="${o.sort}" style="width:70px" title="Порядок">
         <button class="btn sm sec" data-save="options:${o.id}">Сохранить</button>
         <button class="btn danger" data-del="options:${o.id}" data-confirm="Удалить опцию «${esc(o.name)}» со всеми значениями?">Удалить</button>
       </div>
-      <table class="t" style="margin-top:8px"><tr><th>Значение</th>${head}${delta ? '<th>Доплата</th>' : ''}<th>Порядок</th><th></th></tr>
-        ${o.values.map(v => `<tr data-row><td><input data-f="name" value="${esc(v.name)}"></td>${cells(v)}
+      <table class="t" style="margin-top:8px"><thead><tr><th style="width:56px"></th><th>Значение</th>${head}${delta ? '<th>Доплата</th>' : ''}<th></th></tr></thead>
+        <tbody data-sortable="values">
+        ${o.values.map((v, vi) => `<tr data-row data-id="${v.id}"><td>${grip(vi + 1)}</td><td><input data-f="name" value="${esc(v.name)}"></td>${cells(v)}
           ${delta ? `<td><input type="number" data-f="price_delta" value="${v.price_delta || 0}" style="width:90px"></td>` : ''}
-          <td><input type="number" data-f="sort" value="${v.sort}" style="width:70px"></td>
           <td class="act"><button class="btn sm sec" data-save="values:${v.id}">Сохранить</button>
             <button class="btn danger" data-del="values:${v.id}" data-confirm="Удалить «${esc(v.name)}»? Оно пропадёт у всех товаров.">×</button></td></tr>`).join('')}
-        <tr data-row><td><input data-f="name" placeholder="${o.kind === 'size' ? '50×70' : 'новое значение'}"></td>${cells({})}
+        </tbody><tbody>
+        <tr data-row><td></td><td><input data-f="name" placeholder="${o.kind === 'size' ? '50×70' : 'новое значение'}"></td>${cells({})}
           ${delta ? '<td><input type="number" data-f="price_delta" value="0" style="width:90px"></td>' : ''}
-          <td><input type="number" data-f="sort" value="${o.values.length + 1}" style="width:70px"></td>
           <td class="act"><button class="btn sm" data-add="values" data-extra='{"option_id":${o.id}}'>Добавить</button></td></tr>
-      </table></div>`;
+      </tbody></table></div>`;
   }
 
   // =====================================================================
@@ -468,13 +517,14 @@
   SECTIONS.frames = () => `<div class="head"><h2>Шаблоны рамок</h2></div>
     <p class="muted" style="margin-top:-8px">Текстура — горизонтальная полоса рамки: вдоль полосы идёт волокно, верхний край — внешний край рамки, нижний — у картины.
       Подойдёт фото стороны настоящей рамки, обрезанное в длинную полосу. Ширина в см задаёт толщину рамки — на маленьких размерах она смотрится толще, как в жизни.</p>
-    <table class="t"><tr><th>Вид</th><th>Название</th><th>Тип</th><th>Цвет / текстура</th><th>Ширина, см</th><th>Паспарту, см</th><th>Стекло</th><th>Порядок</th><th></th></tr>
-    ${D.frames.map(f => frameRow(f)).join('')}
-    ${frameRow({ id: null, name: '', kind: 'color', color: '#1a1a1a', width_cm: 2, mat_cm: 0, glass: false, sort: D.frames.length + 1 })}
+    <table class="t"><thead><tr><th></th><th>Вид</th><th>Название</th><th>Тип</th><th>Цвет / текстура</th><th>Ширина, см</th><th>Паспарту, см</th><th>Стекло</th><th></th></tr></thead>
+    <tbody data-sortable="frames">${D.frames.map((f, i) => frameRow(f, i)).join('')}</tbody>
+    <tbody>${frameRow({ id: null, name: '', kind: 'color', color: '#1a1a1a', width_cm: 2, mat_cm: 0, glass: false })}</tbody>
     </table>`;
-  function frameRow(f) {
+  function frameRow(f, i) {
     const isNew = !f.id;
-    return `<tr data-row>
+    return `<tr data-row ${isNew ? '' : `data-id="${f.id}"`}>
+      <td>${isNew ? '' : grip(i + 1)}</td>
       <td><div class="frame-prev"><canvas data-fprev="${f.id || 'new'}"></canvas></div></td>
       <td><input data-f="name" value="${esc(f.name)}" placeholder="${isNew ? 'Новая рамка' : ''}"></td>
       <td><select data-f="kind">${opt('color', 'Цвет', f.kind)}${opt('texture', 'Текстура', f.kind)}</select></td>
@@ -485,7 +535,6 @@
       <td><input type="number" step="0.1" data-f="width_cm" value="${f.width_cm}" style="width:80px"></td>
       <td><input type="number" step="0.1" data-f="mat_cm" value="${f.mat_cm}" style="width:80px"></td>
       <td><label class="check"><input type="checkbox" data-f="glass" ${f.glass ? 'checked' : ''}>есть</label></td>
-      <td><input type="number" data-f="sort" value="${f.sort}" style="width:70px"></td>
       <td class="act">${isNew ? '<button class="btn sm" data-add="frames">Добавить</button>'
         : `<button class="btn sm sec" data-save="frames:${f.id}">Сохранить</button><button class="btn danger" data-del="frames:${f.id}">×</button>`}</td></tr>`;
   }
@@ -504,14 +553,14 @@
   // =====================================================================
   SECTIONS.promos = () => `<div class="head"><h2>Акции и баннеры</h2></div>
     <p class="muted" style="margin-top:-8px">Активные акции показываются баннером сверху витрины (несколько — листаются сами). Покупатель может скрыть баннер.</p>
-    ${D.promos.map(promoCard).join('')}
-    ${promoCard({ id: null, title: '', text: '', image_key: '', link_type: 'none', link_value: '', starts_at: '', ends_at: '', is_active: true, sort: D.promos.length + 1 })}`;
-  function promoCard(p) {
+    <div data-sortable="promos">${D.promos.map((p, i) => promoCard(p, i)).join('')}</div>
+    ${promoCard({ id: null, title: '', text: '', image_key: '', link_type: 'none', link_value: '', starts_at: '', ends_at: '', is_active: true })}`;
+  function promoCard(p, i) {
     const isNew = !p.id;
     const linkInput = p.link_type === 'category' ? `<select data-f="link_value">${catOptions(p.link_value, false)}</select>`
       : p.link_type === 'product' ? `<select data-f="link_value">${D.products.map(x => opt(x.id, x.title, p.link_value)).join('')}</select>`
         : `<input data-f="link_value" value="${esc(p.link_value)}" placeholder="${p.link_type === 'url' ? 'https://…' : '—'}">`;
-    return `<div class="panel" data-row><h3>${isNew ? 'Новая акция' : esc(p.title)}</h3>
+    return `<div class="panel" data-row ${isNew ? '' : `data-id="${p.id}"`}><h3 class="type-head">${isNew ? 'Новая акция' : grip(i + 1) + esc(p.title)}</h3>
       <div class="grid3">
         <label class="f">Заголовок<input data-f="title" value="${esc(p.title)}" placeholder="Акция 1+1"></label>
         <label class="f" style="grid-column:span 2">Текст<input data-f="text" value="${esc(p.text)}"></label>
@@ -522,7 +571,6 @@
           <input type="hidden" data-f="image_key" value="${esc(p.image_key || '')}"></div></label>
         <label class="f">Начало<input type="date" data-f="starts_at" value="${esc(p.starts_at)}"></label>
         <label class="f">Конец<input type="date" data-f="ends_at" value="${esc(p.ends_at)}"></label>
-        <label class="f">Порядок<input type="number" data-f="sort" value="${p.sort}"></label>
       </div>
       <div class="row" style="margin-top:12px"><label class="check"><input type="checkbox" data-f="is_active" ${p.is_active ? 'checked' : ''}>Включена</label>
         <span style="flex:1"></span>${isNew ? '<button class="btn" data-add="promos">Добавить акцию</button>'
