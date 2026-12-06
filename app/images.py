@@ -74,6 +74,29 @@ def process_avatar(data: bytes) -> dict:
     return {"key": key, "thumb": key, "w": 400, "h": 400}
 
 
+def frame_border(img: Image.Image) -> int:
+    """Толщина рамки на фото: от края до прозрачного окна (берём максимум по 4 сторонам)."""
+    a = np.array(img.convert("RGBA"))[..., 3]
+    h, w = a.shape
+    cy, cx = h // 2, w // 2
+    sides = [np.argmax(a[cy, :] < 10), np.argmax(a[cy, ::-1] < 10),
+             np.argmax(a[:, cx] < 10), np.argmax(a[::-1, cx] < 10)]
+    if min(sides) == 0:
+        raise ValueError("no transparent window")
+    return int(max(sides))
+
+
+def process_frame_photo(data: bytes) -> dict:
+    """Фото рамки спереди с прозрачным окном (PNG). Храним как PNG + толщину рамки."""
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGBA")
+    img = _resized(img, 2000)
+    border = frame_border(img)
+    buf = io.BytesIO()
+    img.save(buf, "PNG", optimize=True)
+    key = storage.put(f"frames/{uuid.uuid4().hex}.png", buf.getvalue())
+    return {"key": key, "thumb": key, "w": img.width, "h": img.height, "slice_px": border}
+
+
 # ---------- тестовые текстуры рамок ----------
 # Текстура — горизонтальная полоса: по длине идёт волокно, по высоте — профиль рамки
 # (верх полосы = внешний край, низ = край у картины).

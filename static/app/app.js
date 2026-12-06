@@ -241,7 +241,8 @@
       if (option.kind === 'frame') {
         body = `<div class="swatches">${values.map(v => {
           const f = frames.find(x => x.id === v.frame_id) || {};
-          const bg = f.kind === 'texture' && f.texture_url ? `background-image:url('${f.texture_url}')` : `background:${f.color || '#333'}`;
+          const bg = f.kind === 'photo' && f.texture_url ? `background:${f.color || '#222'} url('${f.texture_url}') 0% 50% / 1400% auto no-repeat`
+            : f.kind === 'texture' && f.texture_url ? `background-image:url('${f.texture_url}')` : `background:${f.color || '#333'}`;
           return `<button class="sw ${cur && cur.id === v.id ? 'on' : ''} ${avail.has(v.id) ? '' : 'off'}" data-o="${option.id}" data-v="${v.id}" title="${esc(v.name)}"><i style="${bg}"></i></button>`;
         }).join('')}</div>`;
       } else {

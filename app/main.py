@@ -29,13 +29,16 @@ def startup():
     migrate()
     with SessionLocal() as db:
         seed(db)
+    with SessionLocal() as db:
+        use_real_black_frame(db)
 
 
 def migrate():
     """Добавляет новые колонки в уже существующую базу (create_all этого не делает)."""
     from sqlalchemy import inspect, text
     new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5"},
-                "admins": {"token_version": "INTEGER DEFAULT 0"}}
+                "admins": {"token_version": "INTEGER DEFAULT 0"},
+                "frames": {"slice_px": "INTEGER"}}
     insp = inspect(engine)
     with engine.begin() as conn:
         for table, cols in new_cols.items():
@@ -43,6 +46,26 @@ def migrate():
             for name, ddl in cols.items():
                 if name not in have:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+
+
+def use_real_black_frame(db: Session):
+    """Один раз: тестовую нарисованную чёрную рамку заменяем настоящей рамкой друга (из PSD)."""
+    if db.get(Setting, "migr_real_black_frame"):
+        return
+    from PIL import Image
+    path = STATIC / "frames" / "black_poster.png"
+    if path.exists():
+        img = Image.open(path)
+        key = storage.put("frames/black_poster_real.png", path.read_bytes())
+        border = images.frame_border(img)
+        px_per_cm = (img.width - 2 * border) / 50.0          # окно рамки в PSD — под 50 см
+        for f in db.scalars(select(Frame)):
+            if f.kind == "texture" and (f.texture_key or "").endswith("test_black_wood.jpg"):
+                f.kind, f.texture_key, f.slice_px = "photo", key, border
+                f.width_cm = round(border / px_per_cm, 1)
+                f.glass = False
+    db.add(Setting(key="migr_real_black_frame", value=True))
+    db.commit()
 
 
 # ---------------- заголовки безопасности ----------------
@@ -402,6 +425,11 @@ async def upload(kind: str, file: UploadFile = File(...), admin: Admin = Depends
             return images.process_artwork(data)
         if kind == "photo":
             return images.process_simple(data, "photos")
+        if kind == "frame_photo":
+            try:
+                return images.process_frame_photo(data)
+            except ValueError:
+                raise HTTPException(400, "Нужен PNG рамки с прозрачным окном внутри (как слой «РАМКА» из PSD)")
         if kind == "texture":
             return images.process_simple(data, "textures", max_side=2048)
         if kind == "avatar":

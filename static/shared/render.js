@@ -232,7 +232,23 @@
   }
 
   /** Рамка: 4 стороны с запилом под 45°, текстура тянется вдоль стороны */
+  /** Настоящая рамка с фото: 9 кусков. Углы как есть, стороны тянутся по длине — подходит под любой размер */
+  function drawPhotoFrame(ctx, OW, OH, fw, tex, s) {
+    const W = tex.width, H = tex.height;
+    s = Math.max(1, Math.min(s || Math.round(Math.min(W, H) * 0.05), W / 2 - 1, H / 2 - 1));
+    const d = (sx, sy, sw, sh, dx, dy, dw, dh) => ctx.drawImage(tex, sx, sy, sw, sh, dx, dy, dw, dh);
+    d(0, 0, s, s, 0, 0, fw, fw);                                   // углы
+    d(W - s, 0, s, s, OW - fw, 0, fw, fw);
+    d(0, H - s, s, s, 0, OH - fw, fw, fw);
+    d(W - s, H - s, s, s, OW - fw, OH - fw, fw, fw);
+    d(s, 0, W - 2 * s, s, fw, 0, OW - 2 * fw, fw);                 // стороны
+    d(s, H - s, W - 2 * s, s, fw, OH - fw, OW - 2 * fw, fw);
+    d(0, s, s, H - 2 * s, 0, fw, fw, OH - 2 * fw);
+    d(W - s, s, s, H - 2 * s, OW - fw, fw, fw, OH - 2 * fw);
+  }
+
   function drawFrame(ctx, OW, OH, fw, f, tex) {
+    if (f.kind === 'photo' && tex) return drawPhotoFrame(ctx, OW, OH, fw, tex, f.slice_px);
     const light = ['rgba(255,255,255,0.10)', 'rgba(0,0,0,0.10)', 'rgba(0,0,0,0.24)', 'rgba(255,255,255,0.03)'];
     for (let k = 0; k < 4; k++) {
       const A = k % 2 ? OH : OW, B = k % 2 ? OW : OH;
@@ -284,7 +300,10 @@
     c.width = Math.max(2, Math.round(depthPx)); c.height = front.OH;
     const ctx = c.getContext('2d');
     if (p.frame) {
-      if (tex) ctx.drawImage(tex, 0, 0, tex.width, Math.max(2, tex.height * 0.08), 0, 0, c.width, c.height);
+      if (tex && p.frame.kind === 'photo') {
+        const sl = p.frame.slice_px || 20;   // торец — внешний край левой стороны рамки с фото
+        ctx.drawImage(tex, 0, sl, Math.max(2, sl * 0.3), tex.height - 2 * sl, 0, 0, c.width, c.height);
+      } else if (tex) ctx.drawImage(tex, 0, 0, tex.width, Math.max(2, tex.height * 0.08), 0, 0, c.width, c.height);
       else { ctx.fillStyle = p.frame.color || '#222'; ctx.fillRect(0, 0, c.width, c.height); }
     } else {
       // край картины, завёрнутый на подрамник (столбец 0 — у лицевой стороны)
@@ -310,7 +329,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
 
-    const tex = opts.frame && opts.frame.kind === 'texture' ? await loadImage(opts.frame.texture_url) : null;
+    const tex = opts.frame && (opts.frame.kind === 'texture' || opts.frame.kind === 'photo') ? await loadImage(opts.frame.texture_url) : null;
     const [Wcm, Hcm] = orient(opts.size, img);
     const fwcm = opts.frame ? (+opts.frame.width_cm || 0) + (+opts.frame.mat_cm || 0) : 0;
     const ref = Math.max(opts.maxCm || 0, Math.max(Wcm, Hcm)) + 2 * (opts.maxFrameCm || fwcm);

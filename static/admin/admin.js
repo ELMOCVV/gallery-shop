@@ -233,8 +233,11 @@
     const inp = e.target.closest('input[type=file][data-upload]');
     if (!inp || !inp.files[0]) return;
     try {
-      const r = await upload(inp.dataset.upload, inp.files[0]);
       const rowEl = inp.closest('[data-row]');
+      const kindSel = rowEl.querySelector('[data-f=kind]');
+      const kind = inp.dataset.upload === 'texture' && kindSel && kindSel.value === 'photo' ? 'frame_photo' : inp.dataset.upload;
+      const r = await upload(kind, inp.files[0]);
+      if (r.slice_px != null && rowEl.querySelector('[data-f=slice_px]')) rowEl.querySelector('[data-f=slice_px]').value = r.slice_px;
       rowEl.querySelector(`[data-f="${inp.dataset.target}"]`).value = r.key;
       const prev = rowEl.querySelector('[data-preview]');
       if (prev) prev.style.backgroundImage = `url('/media/${r.thumb || r.key}')`;
@@ -603,7 +606,9 @@
   // РАМКИ
   // =====================================================================
   SECTIONS.frames = () => `<div class="head"><h2>Шаблоны рамок</h2></div>
-    <p class="muted" style="margin-top:-8px">Текстура — горизонтальная полоса рамки: вдоль полосы идёт волокно, верхний край — внешний край рамки, нижний — у картины.
+    <p class="muted" style="margin-top:-8px"><b>Фото рамки (лучший вариант)</b> — PNG настоящей рамки, снятой ровно спереди, с прозрачным окном внутри
+      (как слой «РАМКА» из PSD). Углы берутся с фото как есть, стороны растягиваются — рамка подходит под любой размер. Толщина определяется сама.<br>
+      Текстура-полоса — горизонтальная полоса рамки: вдоль полосы идёт волокно, верхний край — внешний край рамки, нижний — у картины.
       Подойдёт фото стороны настоящей рамки, обрезанное в длинную полосу. Ширина в см задаёт толщину рамки — на маленьких размерах она смотрится толще, как в жизни.</p>
     <table class="t"><thead><tr><th></th><th>Вид</th><th>Название</th><th>Тип</th><th>Цвет / текстура</th><th>Ширина, см</th><th>Паспарту, см</th><th>Стекло</th><th></th></tr></thead>
     <tbody data-sortable="frames">${D.frames.map((f, i) => frameRow(f, i)).join('')}</tbody>
@@ -615,11 +620,12 @@
       <td>${isNew ? '' : grip(i + 1)}</td>
       <td><div class="frame-prev"><canvas data-fprev="${f.id || 'new'}"></canvas></div></td>
       <td><input data-f="name" value="${esc(f.name)}" placeholder="${isNew ? 'Новая рамка' : ''}"></td>
-      <td><select data-f="kind">${opt('color', 'Цвет', f.kind)}${opt('texture', 'Текстура', f.kind)}</select></td>
+      <td><select data-f="kind">${opt('photo', 'Фото рамки (PNG)', f.kind)}${opt('texture', 'Текстура-полоса', f.kind)}${opt('color', 'Цвет', f.kind)}</select></td>
       <td><div class="row" style="flex-wrap:nowrap"><input type="color" data-f="color" value="${esc(f.color || '#1a1a1a')}" style="width:44px;padding:2px">
         <span class="sw" data-preview style="background-image:url('${f.texture_url || ''}')"></span>
         <label class="btn sm sec">Файл<input type="file" accept="image/*" data-upload="texture" data-target="texture_key" hidden></label>
-        <input type="hidden" data-f="texture_key" value="${esc(f.texture_key || '')}"></div></td>
+        <input type="hidden" data-f="texture_key" value="${esc(f.texture_key || '')}">
+        <input type="hidden" data-f="slice_px" data-int value="${f.slice_px ?? ''}"></div></td>
       <td><input type="number" step="0.1" data-f="width_cm" value="${f.width_cm}" style="width:80px"></td>
       <td><input type="number" step="0.1" data-f="mat_cm" value="${f.mat_cm}" style="width:80px"></td>
       <td><label class="check"><input type="checkbox" data-f="glass" ${f.glass ? 'checked' : ''}>есть</label></td>

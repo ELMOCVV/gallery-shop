@@ -31,7 +31,7 @@ def seed(db: Session):
 
     # ---- рамки (тестовые, потом заменим на настоящую рамку друга) ----
     f_black = Frame(name="Чёрная деревянная", kind="texture", texture_key=_texture("black_wood"),
-                    color="#161514", width_cm=2.2, glass=True, sort=1)
+                    color="#161514", width_cm=2.2, glass=True, sort=1)   # при старте заменяется настоящей (main.use_real_black_frame)
     f_white = Frame(name="Белая деревянная", kind="texture", texture_key=_texture("white_wood"),
                     color="#ece9e2", width_cm=2.2, glass=True, sort=2)
     f_gold = Frame(name="Багет золото", kind="texture", texture_key=_texture("gold"),

@@ -27,7 +27,8 @@ class Frame(Base):
     __tablename__ = "frames"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
-    kind: Mapped[str] = mapped_column(String(20), default="color")   # color | texture
+    kind: Mapped[str] = mapped_column(String(20), default="color")   # color | texture | photo
+    slice_px: Mapped[int | None] = mapped_column(Integer, nullable=True)  # photo: толщина рамки на фото, px
     color: Mapped[str] = mapped_column(String(20), default="#1a1a1a")
     texture_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
     width_cm: Mapped[float] = mapped_column(Float, default=2.0)
