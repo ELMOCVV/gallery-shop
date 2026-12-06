@@ -436,6 +436,8 @@ async def upload(kind: str, file: UploadFile = File(...), admin: Admin = Depends
             return images.process_avatar(data)
         if kind == "promo":
             return images.process_simple(data, "promos", max_side=1400)
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(400, "Не получилось открыть картинку. Нужен PNG, JPG или WEBP.")
     raise HTTPException(404)
