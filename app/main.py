@@ -55,6 +55,9 @@ REAL_FRAMES = [
     # v2: чистая версия, сделанная нейросетью по фото багета. Меняет и тестовую, и первую версию,
     # но не трогает рамку, если в админке загрузили свою
     ("migr_real_gold_baguette_v2", "baguette_gold.png", ("test_gold.jpg", "baguette_gold_real.png"), 5.6),
+    # v3: та же рамка в 2K — чётче
+    ("migr_real_gold_baguette_v3", "baguette_gold.png",
+     ("test_gold.jpg", "baguette_gold_real.png", "baguette_gold_v2.png"), 5.5),
 ]
 
 
@@ -67,7 +70,9 @@ def use_real_frames(db: Session):
         path = STATIC / "frames" / fname
         if path.exists():
             img = Image.open(path)
-            key = storage.put(f"frames/{fname.replace('.png', '')}_{flag[-2:] if flag.endswith('v2') else 'real'}.png", path.read_bytes())
+            suffix = flag.rsplit("_", 1)[-1]
+            suffix = suffix if suffix.startswith("v") and suffix[1:].isdigit() else "real"
+            key = storage.put(f"frames/{fname.replace('.png', '')}_{suffix}.png", path.read_bytes())
             border = images.frame_border(img)
             if width_cm is None:
                 width_cm = round(border / ((img.width - 2 * border) / 50.0), 1)
