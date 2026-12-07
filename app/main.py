@@ -30,7 +30,7 @@ def startup():
     with SessionLocal() as db:
         seed(db)
     with SessionLocal() as db:
-        use_real_black_frame(db)
+        use_real_frames(db)
 
 
 def migrate():
@@ -48,24 +48,31 @@ def migrate():
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 
 
-def use_real_black_frame(db: Session):
-    """Один раз: тестовую нарисованную чёрную рамку заменяем настоящей рамкой друга (из PSD)."""
-    if db.get(Setting, "migr_real_black_frame"):
-        return
+REAL_FRAMES = [
+    # (флаг, файл в static/frames, ключ тестовой текстуры, которую заменяем, ширина рамки в см или None = посчитать)
+    ("migr_real_black_frame", "black_poster.png", "test_black_wood.jpg", None),   # из PSD друга, окно под 50 см
+    ("migr_real_gold_baguette", "baguette_gold.png", "test_gold.jpg", 5.4),       # с фото багета, выровнено
+]
+
+
+def use_real_frames(db: Session):
+    """Один раз на каждую рамку: тестовую нарисованную заменяем настоящей (фото рамки друга)."""
     from PIL import Image
-    path = STATIC / "frames" / "black_poster.png"
-    if path.exists():
-        img = Image.open(path)
-        key = storage.put("frames/black_poster_real.png", path.read_bytes())
-        border = images.frame_border(img)
-        px_per_cm = (img.width - 2 * border) / 50.0          # окно рамки в PSD — под 50 см
-        for f in db.scalars(select(Frame)):
-            if f.kind == "texture" and (f.texture_key or "").endswith("test_black_wood.jpg"):
-                f.kind, f.texture_key, f.slice_px = "photo", key, border
-                f.width_cm = round(border / px_per_cm, 1)
-                f.glass = False
-    db.add(Setting(key="migr_real_black_frame", value=True))
-    db.commit()
+    for flag, fname, old_key, width_cm in REAL_FRAMES:
+        if db.get(Setting, flag):
+            continue
+        path = STATIC / "frames" / fname
+        if path.exists():
+            img = Image.open(path)
+            key = storage.put(f"frames/{fname.replace('.png', '')}_real.png", path.read_bytes())
+            border = images.frame_border(img)
+            if width_cm is None:
+                width_cm = round(border / ((img.width - 2 * border) / 50.0), 1)
+            for f in db.scalars(select(Frame)):
+                if f.kind == "texture" and (f.texture_key or "").endswith(old_key):
+                    f.kind, f.texture_key, f.slice_px, f.width_cm, f.glass = "photo", key, border, width_cm, False
+        db.add(Setting(key=flag, value=True))
+        db.commit()
 
 
 # ---------------- заголовки безопасности ----------------
