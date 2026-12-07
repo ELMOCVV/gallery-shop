@@ -51,7 +51,10 @@ def migrate():
 REAL_FRAMES = [
     # (флаг, файл в static/frames, ключ тестовой текстуры, которую заменяем, ширина рамки в см или None = посчитать)
     ("migr_real_black_frame", "black_poster.png", "test_black_wood.jpg", None),   # из PSD друга, окно под 50 см
-    ("migr_real_gold_baguette", "baguette_gold.png", "test_gold.jpg", 5.4),       # с фото багета, выровнено
+    ("migr_real_gold_baguette", "baguette_gold.png", "test_gold.jpg", 5.4),       # первая версия (с фото)
+    # v2: чистая версия, сделанная нейросетью по фото багета. Меняет и тестовую, и первую версию,
+    # но не трогает рамку, если в админке загрузили свою
+    ("migr_real_gold_baguette_v2", "baguette_gold.png", ("test_gold.jpg", "baguette_gold_real.png"), 5.6),
 ]
 
 
@@ -64,12 +67,13 @@ def use_real_frames(db: Session):
         path = STATIC / "frames" / fname
         if path.exists():
             img = Image.open(path)
-            key = storage.put(f"frames/{fname.replace('.png', '')}_real.png", path.read_bytes())
+            key = storage.put(f"frames/{fname.replace('.png', '')}_{flag[-2:] if flag.endswith('v2') else 'real'}.png", path.read_bytes())
             border = images.frame_border(img)
             if width_cm is None:
                 width_cm = round(border / ((img.width - 2 * border) / 50.0), 1)
+            old_keys = old_key if isinstance(old_key, tuple) else (old_key,)
             for f in db.scalars(select(Frame)):
-                if f.kind == "texture" and (f.texture_key or "").endswith(old_key):
+                if (f.texture_key or "").endswith(old_keys):
                     f.kind, f.texture_key, f.slice_px, f.width_cm, f.glass = "photo", key, border, width_cm, False
         db.add(Setting(key=flag, value=True))
         db.commit()
