@@ -303,7 +303,7 @@
           <div class="drop" id="peDrop">${TOUCH ? 'Нажмите, чтобы выбрать картинку' : 'Перетащите сюда картинку (PNG / JPG)<br><span class="muted">или нажмите, чтобы выбрать файл</span>'}
             <input type="file" id="peFile" accept="image/*" hidden></div>
           <div class="stage" style="margin-top:10px"><canvas id="peCanvas"></canvas>
-            <button class="btn sm sec tilt" id="peTilt">В наклоне</button></div>
+</div>
           <div class="pv-opts" id="pvOpts"></div>
           <div class="focus-wrap" id="focusWrap" hidden>
             <div class="focus-title">Кадр <span class="muted">— нажмите на главное место картины</span></div>
@@ -337,7 +337,6 @@
 
     $('peCancel').onclick = closeModal;
     $('peSave').onclick = saveProduct;
-    $('peTilt').onclick = () => { pvTilt = !pvTilt; $('peTilt').textContent = pvTilt ? 'Прямо' : 'В наклоне'; drawPreview(); };
     $('peType').onchange = e => {
       E.type_id = +e.target.value;
       const t = D.types.find(x => x.id === E.type_id);
@@ -457,7 +456,7 @@
     const rp = Shop.renderParams(t, E, pvSel, D.frames);
     let maxCm = 0;
     t.options.forEach(o => o.kind === 'size' && o.values.forEach(v => { if (E.enabled_values.includes(v.id)) maxCm = Math.max(maxCm, v.width_cm || 0, v.height_cm || 0); }));
-    Mockup.render(cv, { img: pvImg, ...rp, crop: { x: E.crop_x, y: E.crop_y }, maxCm, tilt: pvTilt });
+    Mockup.render(cv, { img: pvImg, ...rp, crop: { x: E.crop_x, y: E.crop_y } });
     updateFocus(rp);
   }
 

@@ -75,12 +75,21 @@ def process_avatar(data: bytes) -> dict:
 
 
 def frame_border(img: Image.Image) -> int:
-    """Толщина рамки на фото: от края до прозрачного окна (берём максимум по 4 сторонам)."""
+    """Толщина рамки на фото: от внешнего края рамки до прозрачного окна (максимум по 4 сторонам).
+    Полупрозрачную кромку снаружи пропускаем — сначала ищем саму рамку, потом окно."""
     a = np.array(img.convert("RGBA"))[..., 3]
     h, w = a.shape
     cy, cx = h // 2, w // 2
-    sides = [np.argmax(a[cy, :] < 10), np.argmax(a[cy, ::-1] < 10),
-             np.argmax(a[:, cx] < 10), np.argmax(a[::-1, cx] < 10)]
+
+    def side(line):
+        solid = np.where(line > 128)[0]
+        if not len(solid):
+            return 0
+        start = solid[0]
+        hole = np.where(line[start:] < 10)[0]
+        return int(start + hole[0]) if len(hole) else 0
+
+    sides = [side(a[cy, :]), side(a[cy, ::-1]), side(a[:, cx]), side(a[::-1, cx])]
     if min(sides) == 0:
         raise ValueError("no transparent window")
     return int(max(sides))
@@ -89,11 +98,11 @@ def frame_border(img: Image.Image) -> int:
 def process_frame_photo(data: bytes) -> dict:
     """Фото рамки спереди с прозрачным окном (PNG). Храним как PNG + толщину рамки."""
     img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGBA")
-    img = _resized(img, 2000)
+    img = _resized(img, 1600)
     border = frame_border(img)
     buf = io.BytesIO()
-    img.save(buf, "PNG", optimize=True)
-    key = storage.put(f"frames/{uuid.uuid4().hex}.png", buf.getvalue())
+    img.save(buf, "WEBP", quality=92, method=6, alpha_quality=100)   # в ~5 раз легче PNG, качество то же
+    key = storage.put(f"frames/{uuid.uuid4().hex}.webp", buf.getvalue())
     return {"key": key, "thumb": key, "w": img.width, "h": img.height, "slice_px": border}
 
 

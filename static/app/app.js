@@ -151,7 +151,7 @@
     if (!img) return;
     const init = t ? Shop.initial(t, p) : null;
     const rp = t && init ? Shop.renderParams(t, p, init.sel, S.data.frames) : { base: 'canvas', size: null, frame: null };
-    Mockup.render(cv, { img, ...rp, crop: { x: p.crop_x, y: p.crop_y }, maxCm: 0, thumb: true });
+    Mockup.render(cv, { img, ...rp, crop: { x: p.crop_x, y: p.crop_y }, thumb: true });
   }
   $('grid').onclick = e => {
     const c = e.target.closest('.card'); if (!c) return;
@@ -199,7 +199,7 @@
   // ---------- товар и конфигуратор ----------
   async function openProduct(p) {
     if (!p) return;
-    S.product = p; S.view = 'front'; S.photo = null;
+    S.product = p; S.photo = null;
     const t = typeOf(p);
     const init = t ? Shop.initial(t, p) : null;
     S.sel = init ? init.sel : {};
@@ -207,7 +207,6 @@
     $('pType').textContent = t ? t.name + (t.description ? ' — ' + t.description : '') : '';
     $('pDesc').textContent = p.description || '';
     $('pBadges').innerHTML = (p.badges || []).map(b => `<span class="badge">${esc(b)}</span>`).join('');
-    document.querySelectorAll('#viewSwitch button').forEach(b => b.classList.toggle('on', b.dataset.view === 'front'));
     renderPhotos();
     openSheet('product');
     setupStage();
@@ -221,7 +220,6 @@
     $('photos').innerHTML = ph.length ? `<button class="mock-thumb ${S.photo == null ? 'on' : ''}" data-i="">Превью</button>` +
       ph.map((x, i) => `<button class="${S.photo === i ? 'on' : ''}" data-i="${i}"><img src="${x.thumb || x.url}" alt=""></button>`).join('') : '';
     $('photoView').hidden = S.photo == null;
-    $('viewSwitch').hidden = S.photo != null;
     $('dimLabel').style.visibility = S.photo == null ? '' : 'hidden';
     if (S.photo != null) $('photoView').src = ph[S.photo].url;
   }
@@ -291,16 +289,8 @@
     if (!S.img || !t) return;
     const my = ++drawToken;
     const rp = Shop.renderParams(t, p, S.sel, S.data.frames);
-    // масштаб — по самому большому размеру товара, чтобы разница размеров была видна
-    const enabled = new Set(p.enabled_values);
-    let maxCm = 0, maxFrame = 0;
-    t.options.forEach(o => o.values.forEach(v => {
-      if (!enabled.has(v.id)) return;
-      if (o.kind === 'size') maxCm = Math.max(maxCm, +v.width_cm || 0, +v.height_cm || 0);
-      if (o.kind === 'frame') { const f = S.data.frames.find(x => x.id === v.frame_id); if (f) maxFrame = Math.max(maxFrame, (+f.width_cm || 0) + (+f.mat_cm || 0)); }
-    }));
     if (my !== drawToken) return;
-    await Mockup.render($('mock'), { img: S.img, ...rp, crop: { x: p.crop_x, y: p.crop_y }, maxCm, maxFrameCm: maxFrame, tilt: S.view === 'tilt' });
+    await Mockup.render($('mock'), { img: S.img, ...rp, crop: { x: p.crop_x, y: p.crop_y } });
     if (rp.size) {
       const [w, h] = Mockup.orient(rp.size, S.img);
       $('dimLabel').textContent = `${w}×${h} см`;
@@ -331,12 +321,6 @@
   }
   $('product').addEventListener('scroll', () => requestAnimationFrame(onSheetScroll), { passive: true });
 
-  $('viewSwitch').onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    S.view = b.dataset.view;
-    document.querySelectorAll('#viewSwitch button').forEach(x => x.classList.toggle('on', x === b));
-    draw();
-  };
   window.addEventListener('resize', () => { if (S.product && !$('product').hidden) { setupStage(); draw(); } });
   $('productClose').onclick = () => closeSheet('product');
 
