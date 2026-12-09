@@ -60,6 +60,9 @@ REAL_FRAMES = [
     # v4: золотой багет с хромакея — чистые края, без зелени
     ("migr_real_gold_baguette_v4", "baguette_gold.webp",
      ("test_gold.jpg", "baguette_gold_real.png", "baguette_gold_v2.png", "baguette_gold_v3.png"), 5.5),
+    # v5: сгенерирована сразу с настоящей прозрачностью — самая чёткая
+    ("migr_real_gold_baguette_v5", "baguette_gold_v5.webp",
+     ("test_gold.jpg", "baguette_gold_real.png", "baguette_gold_v2.png", "baguette_gold_v3.png", "baguette_gold_v4.webp"), 5.5),
 ]
 
 
