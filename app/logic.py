@@ -1,3 +1,4 @@
+import re
 """Сериализация и расчёт цены. Та же логика повторена в static/shared/render.js для витрины."""
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -98,11 +99,31 @@ def active_promos(db: Session) -> list[dict]:
     return res
 
 
+WORK_RE = re.compile(r"\s*№\s*\d+\s*$")
+
+
+def work_name(title: str) -> str:
+    """Фильм или сериал по названию картины: «Sopranos №21» → «Sopranos»."""
+    return WORK_RE.sub("", (title or "").strip()).strip()
+
+
 def categories(db: Session, only_active=True) -> list[dict]:
     q = select(Category).order_by(Category.sort, Category.id)
     if only_active:
         q = q.where(Category.is_active.is_(True))
-    return [row(c) | {"cover_url": media_url(c.cover_key)} for c in db.scalars(q)]
+    cats = db.scalars(q).all()
+    prods = db.scalars(select(Product).where(Product.is_active.is_(True)).order_by(Product.sort, Product.id.desc())).all()
+    by_id = {p.id: p for p in prods}
+    out = []
+    for c in cats:
+        # обложка: своя загруженная → выбранная картина → первая картина категории
+        if c.cover_key:
+            url = media_url(c.cover_key)
+        else:
+            p = by_id.get(c.cover_product_id) or next((p for p in prods if p.category_id == c.id and p.large_key), None)
+            url = media_url(p.large_key) if p else None
+        out.append(row(c) | {"cover_url": url})
+    return out
 
 
 def order_counts(db: Session, days: int) -> Counter:

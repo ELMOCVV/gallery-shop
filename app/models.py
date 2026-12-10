@@ -21,6 +21,12 @@ class Category(Base):
     sort: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     cover_key: Mapped[str | None] = mapped_column(String(300), nullable=True)  # своя обложка плитки; пусто = картина из категории
+    # категория — это фильм или сериал. Плитка на главной: размер и обложка-картина с кадрированием
+    tile: Mapped[str] = mapped_column(String(8), default="sq")          # sq | wide | tall | big
+    cover_product_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cover_x: Mapped[float] = mapped_column(Float, default=0.5)         # точка кадра 0..1
+    cover_y: Mapped[float] = mapped_column(Float, default=0.5)
+    cover_zoom: Mapped[float] = mapped_column(Float, default=1.0)      # 1..3
 
 
 class Frame(Base):

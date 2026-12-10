@@ -186,6 +186,7 @@
       try {
         await api('POST', '/api/admin-reorder/' + container.dataset.sortable, { ids: order });
         D = await api('GET', '/api/admin/data');   // данные обновили, экран не перерисовываем — несохранённые правки целы
+        if (section === 'categories') drawCatPreview();
         toast('Порядок сохранён');
       } catch (err) { fail(err); }
     };
@@ -325,7 +326,7 @@
           <div class="panel">
             <div class="grid2">
               <label class="f">Название<input id="peTitle" value="${esc(E.title)}" placeholder="Sons of Anarchy №1"></label>
-              <label class="f">Категория<select id="peCat">${catOptions(E.category_id)}</select></label>
+              <label class="f">Фильм / сериал (категория)<select id="peCat">${catOptions(E.category_id).replace('— без категории —', '— по названию картины —')}</select></label>
               <label class="f">Тип товара<select id="peType">${D.types.map(t => opt(t.id, t.name, E.type_id)).join('')}</select></label>
               <label class="f">Хиты продаж<select id="peHit">${opt('auto', 'по заказам (сам)', E.hit)}${opt('pin', 'всегда в хитах', E.hit)}${opt('hide', 'никогда не показывать', E.hit)}</select></label>
             </div>
@@ -526,31 +527,129 @@
   // =====================================================================
   // КАТЕГОРИИ
   // =====================================================================
+  // Категория — это фильм или сериал. Справа — живое превью раскладки плиток, как на главной.
+  const TILES = [['sq', 'Квадрат'], ['wide', 'Широкая'], ['tall', 'Высокая'], ['big', 'Большая']];
+  const TILE_PX = { sq: [166, 156], wide: [344, 156], tall: [166, 324], big: [344, 324] };
+  const catCount = c => D.products.filter(p => p.category_id === c.id).length;
+  const catCoverSrc = c => {
+    if (c.cover_key) return '/media/' + c.cover_key;
+    const p = D.products.find(p => p.id === c.cover_product_id) || D.products.find(p => p.category_id === c.id && p.large_url);
+    return p ? p.large_url : '';
+  };
+  const coverStyle = c => { const x = (c.cover_x ?? .5) * 100, y = (c.cover_y ?? .5) * 100;
+    return `object-position:${x}% ${y}%;transform:scale(${c.cover_zoom || 1});transform-origin:${x}% ${y}%`; };
+  const ptile = (c, extra = '') => { const src = catCoverSrc(c);
+    return `<div class="ptile ${c.tile || 'sq'} ${c.name.length > 13 ? 'long' : ''}" ${extra}>${src ? `<img src="${esc(src)}" style="${coverStyle(c)}" draggable="false">` : ''}
+      <div class="pshade"></div><div class="pgl"></div><div class="pcnt">${catCount(c)}</div><div class="plb"><b>${esc(c.name)}</b></div></div>`; };
+  const tileSeg = (cur, attr) => `<div class="seg">${TILES.map(([k, n]) => `<button class="${k === cur ? 'on' : ''}" ${attr}="${k}" title="${n}"><i class="sh ${k}"></i>${n}</button>`).join('')}</div>`;
+  function catPreview() {
+    const list = D.categories.filter(c => !c.parent_id && c.is_active && catCount(c));
+    return `<div class="phone"><div class="ph-h">Категории</div><div class="pbento">${list.map(c => ptile(c)).join('')}
+      <div class="ptile wide wall"><div class="plb"><b style="color:#2a241c;text-shadow:none">Новинки</b></div></div></div></div>
+      <p class="muted" style="margin-top:8px">«Новинки» появляются последней плиткой сами. Пустые и скрытые категории на главной не показываются.</p>`;
+  }
+  const drawCatPreview = () => { const el = $('catPrev'); if (el) el.innerHTML = catPreview(); };
   SECTIONS.categories = () => {
     const tops = D.categories.filter(c => !c.parent_id);
-    const rowH = (c, i) => `<div class="cat-row ${c.is_active ? '' : 'off'}" data-row>
+    const rowH = (c, i) => `<div class="cat2 ${c.is_active ? '' : 'off'}" data-row>
       ${grip(i + 1)}
-      <input data-f="name" value="${esc(c.name)}">
-      <select data-f="parent_id" data-int>${catOptions(c.parent_id, true, c.id).replace('— без категории —', '— верхний уровень —')}</select>
-      <label class="check"><input type="checkbox" data-f="is_active" ${c.is_active ? 'checked' : ''}>видна</label>
-      ${c.parent_id ? '' : `<span class="sw" data-preview title="Обложка плитки на главной" style="border-radius:8px;width:44px;height:44px;background:#2a2622 center/cover;${c.cover_url ? `background-image:url('${c.cover_url}')` : ''}"></span>
-      <label class="btn sm sec" title="Своя обложка плитки. Без неё берётся картина из категории">Обложка<input type="file" accept="image/*" data-upload="cover" data-target="cover_key" hidden></label>
-      <input type="hidden" data-f="cover_key" value="${esc(c.cover_key || '')}">`}
-      <span class="muted">${D.products.filter(p => p.category_id === c.id).length} тов.</span>
-      <button class="btn sm sec" data-save="categories:${c.id}">Сохранить</button>
-      <button class="btn danger" data-del="categories:${c.id}" data-confirm="Удалить категорию «${esc(c.name)}»? Товары останутся без категории.">Удалить</button></div>`;
+      <button class="cthumb" data-cover="${c.id}" title="Обложка плитки">${ptile(c)}</button>
+      <div class="cmain"><input data-f="name" data-cname="${c.id}" value="${esc(c.name)}">
+        <div class="row" style="gap:8px;margin-top:6px">${tileSeg(c.tile || 'sq', 'data-ctile')}
+          <span class="muted">${catCount(c)} карт.</span></div></div>
+      <div class="cact"><button class="btn sm sec" data-cover="${c.id}">Обложка</button>
+        <label class="check"><input type="checkbox" data-cvis="${c.id}" ${c.is_active ? 'checked' : ''}>видна</label>
+        <button class="btn danger" data-del="categories:${c.id}" data-confirm="Удалить «${esc(c.name)}»? Картины останутся без категории.">Удалить</button></div></div>`;
     return `<div class="head"><h2>Категории</h2></div>
-      <div class="panel" data-row><h3>Новая категория</h3><div class="row">
-        <input data-f="name" placeholder="Например: Криминал" style="max-width:260px">
-        <select data-f="parent_id" data-int style="max-width:260px">${catOptions(null).replace('— без категории —', '— верхний уровень —')}</select>
-        <button class="btn" data-add="categories">Добавить</button></div>
-        <p class="muted">Подкатегория — выберите родителя. На главной верхние категории — плитки (обложка: своя или первая картина категории), подкатегории — кнопки внутри.</p></div>
-      <div class="cat-list" data-sortable="categories">
-      ${tops.map((t, i) => `<div class="cat-item" data-id="${t.id}">${rowH(t, i)}
-        <div class="cat-children" data-sortable="categories">${D.categories.filter(c => c.parent_id === t.id)
-          .map((c, j) => `<div class="cat-item" data-id="${c.id}">${rowH(c, j)}</div>`).join('')}</div></div>`).join('')}</div>
-      <p class="muted">Тяните за ⠿, чтобы поменять порядок. Подкатегории переставляются внутри своей категории.</p>`;
+      <p class="muted" style="margin-top:-8px">Категория — это фильм или сериал. Новая картина сама попадает в категорию по названию
+        («Breaking Bad №5» → «Breaking Bad»), если не выбрать другую. Размер плитки и обложка меняются здесь, превью показывает, как это будет на главной.</p>
+      <div class="cat-wrap"><div>
+        <div class="panel" data-row><div class="row">
+          <input data-f="name" placeholder="Новая категория, например: Pulp Fiction" style="flex:1;min-width:200px">
+          <button class="btn" data-add="categories">Добавить</button></div></div>
+        <div class="cat-list" data-sortable="categories">
+        ${tops.map((t, i) => `<div class="cat-item" data-id="${t.id}">${rowH(t, i)}</div>`).join('')}</div>
+        <p class="muted">Тяните за ⠿, чтобы поменять порядок. Название сохраняется само, когда закончите ввод.</p></div>
+        <aside class="cat-prev"><h3>Так на главной</h3><div id="catPrev">${catPreview()}</div></aside></div>`;
   };
+  async function catSave(id, patch, msg = 'Сохранено') {
+    const c = D.categories.find(x => x.id === +id); if (!c) return;
+    const prev = { ...c }; Object.assign(c, patch); drawCatPreview();
+    try { await api('PUT', '/api/admin/categories/' + id, patch); toast(msg); }
+    catch (e) { Object.assign(c, prev); drawCatPreview(); toast(e.message); }
+  }
+  afterRender.categories = () => {
+    const m = $('main');
+    m.onclick = e => {
+      const t = e.target.closest('[data-ctile]'), cv = e.target.closest('[data-cover]');
+      if (t) { t.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === t));
+        catSave(t.closest('.cat-item').dataset.id, { tile: t.dataset.ctile }); render(); }
+      else if (cv) openCover(+cv.dataset.cover);
+    };
+    m.onchange = e => {
+      const n = e.target.closest('[data-cname]'), v = e.target.closest('[data-cvis]');
+      if (n && n.value.trim()) catSave(n.dataset.cname, { name: n.value.trim() });
+      if (v) { v.closest('.cat2').classList.toggle('off', !v.checked); catSave(v.dataset.cvis, { is_active: v.checked }); }
+    };
+  };
+  function openCover(id) {
+    const c = D.categories.find(x => x.id === id); if (!c) return;
+    const st = { cover_product_id: c.cover_product_id, cover_key: c.cover_key, cover_x: c.cover_x ?? .5, cover_y: c.cover_y ?? .5, cover_zoom: c.cover_zoom || 1, tile: c.tile || 'sq' };
+    if (!st.cover_key && !st.cover_product_id) { const p = D.products.find(p => p.category_id === c.id && p.large_url); if (p) st.cover_product_id = p.id; }
+    const view = () => ({ ...c, ...st });
+    const own = D.products.filter(p => p.category_id === c.id && p.thumb_url), other = D.products.filter(p => p.category_id !== c.id && p.thumb_url);
+    const thumbs = list => list.map(p => `<button class="cpick ${!st.cover_key && st.cover_product_id === p.id ? 'on' : ''}" data-pick="${p.id}" title="${esc(p.title)}"
+      style="background-image:url('${esc(p.thumb_url)}')"></button>`).join('');
+    openModal(`<h3 style="margin-top:0">Обложка «${esc(c.name)}»</h3>
+      <div class="cover-ed"><div>
+        <div class="muted" style="margin-bottom:6px">Перетаскивайте картину внутри плитки, чтобы выбрать кадр</div>
+        <div class="cstage" id="cStage">${ptile(view(), 'id="cTile"')}</div>
+        <label class="f" style="margin-top:12px">Приближение<input type="range" id="cZoom" min="1" max="3" step="0.05" value="${st.cover_zoom}"></label>
+        <div class="f" style="margin-top:10px">Размер плитки${tileSeg(st.tile, 'data-mtile')}</div></div>
+      <div><div class="muted" style="margin-bottom:6px">Картина для обложки</div>
+        ${own.length ? `<div class="cpicks">${thumbs(own)}</div>` : '<p class="muted">В этой категории пока нет картин</p>'}
+        ${other.length ? `<details style="margin-top:10px"><summary class="muted">Другие картины</summary><div class="cpicks" style="margin-top:8px">${thumbs(other)}</div></details>` : ''}
+        <label class="btn sm sec" style="margin-top:12px;display:inline-block">Загрузить своё фото<input type="file" accept="image/*" id="cUp" hidden></label>
+      </div></div>
+      <div class="row" style="justify-content:flex-end;margin-top:16px">
+        <button class="btn sec" id="cReset">Как было</button><button class="btn sec" id="cClose">Отмена</button><button class="btn" id="cSave">Сохранить</button></div>`);
+    const redraw = () => {
+      $('cStage').innerHTML = ptile(view(), 'id="cTile"'); bindDrag();
+      document.querySelectorAll('[data-pick]').forEach(b => b.classList.toggle('on', !st.cover_key && st.cover_product_id === +b.dataset.pick));
+    };
+    function bindDrag() {
+      const tile = $('cTile'); if (!tile) return;
+      tile.onpointerdown = e => {
+        e.preventDefault(); tile.setPointerCapture(e.pointerId);
+        const r = tile.getBoundingClientRect(); let lx = e.clientX, ly = e.clientY;
+        tile.onpointermove = ev => {
+          const k = 1.4 / st.cover_zoom;
+          st.cover_x = Math.min(1, Math.max(0, st.cover_x - (ev.clientX - lx) / r.width * k));
+          st.cover_y = Math.min(1, Math.max(0, st.cover_y - (ev.clientY - ly) / r.height * k));
+          lx = ev.clientX; ly = ev.clientY;
+          const img = tile.querySelector('img'); if (img) img.style.cssText = coverStyle(view());
+        };
+        tile.onpointerup = () => { tile.onpointermove = null; };
+      };
+    }
+    bindDrag();
+    $('cZoom').oninput = e => { st.cover_zoom = +e.target.value; const img = $('cTile').querySelector('img'); if (img) img.style.cssText = coverStyle(view()); };
+    $('modalBox').onclick = e => {
+      const pk = e.target.closest('[data-pick]'), mt = e.target.closest('[data-mtile]');
+      if (pk) { Object.assign(st, { cover_product_id: +pk.dataset.pick, cover_key: null, cover_x: .5, cover_y: .5, cover_zoom: 1 }); $('cZoom').value = 1; redraw(); }
+      if (mt) { st.tile = mt.dataset.mtile; mt.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === mt)); redraw(); }
+    };
+    $('cUp').onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try { const r = await upload('cover', f); Object.assign(st, { cover_key: r.key, cover_x: .5, cover_y: .5, cover_zoom: 1 }); $('cZoom').value = 1; redraw(); }
+      catch (err) { toast(err.message); }
+    };
+    $('cReset').onclick = () => { Object.assign(st, { cover_x: .5, cover_y: .5, cover_zoom: 1 }); $('cZoom').value = 1; redraw(); };
+    $('cClose').onclick = closeModal;
+    $('cSave').onclick = async () => {
+      await catSave(c.id, { ...st }, 'Обложка сохранена'); closeModal(); render();
+    };
+  }
 
   // =====================================================================
   // ТИПЫ И ОПЦИИ

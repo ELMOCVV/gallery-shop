@@ -17,7 +17,7 @@ from .auth import (clear_session_cookie, client_ip, current_admin, find_admin, r
                    set_session_cookie)
 from .config import BASE_DIR, BOT_TOKEN, DEV_LOGIN, MANAGER_USERNAME, PUBLIC_URL
 from .db import Base, SessionLocal, engine, get_db
-from .logic import (DEFAULT_SETTINGS, active_promos, categories, frames_list, get_settings, hit_ids, new_ids, order_counts,
+from .logic import (DEFAULT_SETTINGS, work_name, active_promos, categories, frames_list, get_settings, hit_ids, new_ids, order_counts,
                     product_dict, resolve_price, row, type_tree)
 from .models import Admin, Category, Frame, Option, OptionValue, Order, Product, ProductType, Promo, Setting
 from .seed import seed
@@ -51,6 +51,8 @@ def startup():
         seed_tags(db)
     with SessionLocal() as db:
         rewatermark_all(db)
+    with SessionLocal() as db:
+        categories_are_works(db)
 
 
 @app.on_event("startup")
@@ -190,6 +192,50 @@ def rewatermark_all(db: Session):
     db.commit()
 
 
+def work_category(db: Session, title: str) -> int | None:
+    """Категория-фильм по названию картины; нет такой — создаём (последней, квадратной плиткой)."""
+    name = work_name(title)
+    if not name:
+        return None
+    for c in db.scalars(select(Category)):
+        if c.name.strip().lower() == name.lower():
+            return c.id
+    from sqlalchemy import func
+    c = Category(name=name, tile="sq", sort=(db.scalar(select(func.max(Category.sort))) or 0) + 1)
+    db.add(c)
+    db.flush()
+    return c.id
+
+
+def categories_are_works(db: Session):
+    """Один раз: категории — это фильмы и сериалы. Картины раскладываем по названию
+    («Sopranos №21» → «Sopranos»), жанровые категории, оставшиеся пустыми, убираем."""
+    if db.get(Setting, "migr_cat_works"):
+        return
+    made = []
+    for p in db.scalars(select(Product).order_by(Product.sort, Product.id.desc())):
+        cid = work_category(db, p.title)
+        if cid:
+            p.category_id = cid
+            if cid not in made:
+                made.append(cid)
+    db.flush()
+    used = {p.category_id for p in db.scalars(select(Product))}
+    for c in db.scalars(select(Category)).all():
+        if c.id not in used and c.id not in made:
+            db.delete(c)
+    # раскладка как была: первая — высокая, дальше квадраты, одиночная в конце — во всю ширину
+    for i, cid in enumerate(made):
+        c = db.get(Category, cid)
+        c.parent_id, c.sort = None, i
+        c.tile = "tall" if i == 0 and len(made) >= 3 else "sq"
+    rest = len(made) - (3 if len(made) >= 3 else 0)
+    if made and rest % 2 == 1:
+        db.get(Category, made[-1]).tile = "wide"
+    db.add(Setting(key="migr_cat_works", value=True))
+    db.commit()
+
+
 def hit_badges_to_pins(db: Session):
     """Один раз: ручная метка «Хит» → «закреплён в хитах» (метка теперь ставится сама по заказам)."""
     if not db.get(Setting, "migr_hit_badges"):
@@ -208,7 +254,8 @@ def migrate():
                              "tags": "TEXT DEFAULT ''"},
                 "admins": {"token_version": "INTEGER DEFAULT 0"},
                 "frames": {"slice_px": "INTEGER"},
-                "categories": {"cover_key": "VARCHAR(300)"},
+                "categories": {"cover_key": "VARCHAR(300)", "tile": "VARCHAR(8) DEFAULT 'sq'", "cover_product_id": "INTEGER",
+                               "cover_x": "FLOAT DEFAULT 0.5", "cover_y": "FLOAT DEFAULT 0.5", "cover_zoom": "FLOAT DEFAULT 1"},
                 "promos": {"kind": "VARCHAR(20) DEFAULT 'banner'"},
                 "orders": {"items": "JSON", "status": "VARCHAR(12) DEFAULT 'new'", "status_at": "TIMESTAMP", "note": "TEXT DEFAULT ''"}}
     insp = inspect(engine)
@@ -650,6 +697,15 @@ def _clean(model, data: dict) -> dict:
         out["photos"] = data["photo_keys"]
     if model is Product and "hit" in out and out["hit"] not in ("auto", "pin", "hide"):
         out["hit"] = "auto"
+    if model is Category:
+        if "tile" in out and out["tile"] not in ("sq", "wide", "tall", "big"):
+            out["tile"] = "sq"
+        for k, lo, hi in (("cover_x", 0, 1), ("cover_y", 0, 1), ("cover_zoom", 1, 3)):
+            if k in out:
+                try:
+                    out[k] = min(hi, max(lo, float(out[k])))
+                except (TypeError, ValueError):
+                    out.pop(k)
     if model is Promo and "kind" in out and out["kind"] not in ("banner", "bundle3"):
         out["kind"] = "banner"
     if model is Admin and out.get("username"):
@@ -670,6 +726,8 @@ def create(entity: str, data: dict = Body(...), admin: Admin = Depends(current_a
             fields["sort"] = (db.scalar(select(func.min(Product.sort))) or 0) - 1
         else:                  # остальное — в конец
             fields["sort"] = (db.scalar(select(func.max(model.sort))) or 0) + 1
+    if model is Product and not fields.get("category_id") and fields.get("title"):
+        fields["category_id"] = work_category(db, fields["title"])   # категория-фильм по названию картины
     obj = model(**fields)
     db.add(obj)
     db.commit()
@@ -682,7 +740,10 @@ def update(entity: str, oid: int, data: dict = Body(...), admin: Admin = Depends
     model = ENTITIES.get(entity) or _404()
     obj = db.get(model, oid) or _404()
     old_keys = _keys(obj)
-    for k, v in _clean(model, data).items():
+    fields = _clean(model, data)
+    if model is Product and "category_id" in fields and not fields["category_id"]:
+        fields["category_id"] = work_category(db, fields.get("title") or obj.title)
+    for k, v in fields.items():
         setattr(obj, k, v)
     db.commit()
     for k in old_keys - _keys(obj):  # убираем заменённые картинки

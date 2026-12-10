@@ -192,21 +192,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   // категории
   const tops = () => { const cs = S.data.categories; return cs.filter(c => !c.parent_id || !cs.some(x => x.id === c.parent_id)); };
   const subsOf = id => S.data.categories.filter(c => c.parent_id === id);
-  // фильмы и сериалы: название картины до «№» — «Sopranos №21» и «Sopranos №22» это один сериал
-  const workKey = p => p.title.replace(/\s*№\s*\d+\s*$/, '').trim();
-  let worksCache = null;
-  function works() {
-    if (worksCache && worksCache.src === S.data.products) return worksCache.list;
-    const m = new Map();
-    S.data.products.forEach(p => { const k = workKey(p); if (!m.has(k)) m.set(k, []); m.get(k).push(p); });
-    const list = [...m.entries()].map(([name, items], i) => ({ id: 'w' + i, name, items }))
-      .sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
-    worksCache = { src: S.data.products, list };
-    return list;
-  }
-  const workOf = id => works().find(w => w.id === id);
   function catProducts(id) {
-    if (typeof id === 'string' && id[0] === 'w') { const w = workOf(id); return w ? w.items : []; }
     if (id === 'new') return S.data.new.map(prod).filter(Boolean);
     const ids = new Set([id, ...subsOf(id).map(c => c.id)]);
     return S.data.products.filter(p => ids.has(p.category_id));
@@ -218,30 +204,23 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   }
   function catInfo(id) {
     if (id === 'new') return { id: 'new', name: 'Новинки', subs: [], sub: 'Новые картины', cover: '' };
-    if (typeof id === 'string' && id[0] === 'w') { const w = workOf(id), p = w.items.find(p => p.large_url || p.image_url);
-      return { id, name: w.name, subs: [], sub: '', cover: p ? (p.large_url || p.image_url) : '' }; }
     const c = S.data.categories.find(x => x.id === +id);
     const subs = subsOf(c.id);
-    return { id: c.id, name: c.name, subs, sub: subs.map(s => s.name).join(' · '), cover: catCover(c) };
+    return { id: c.id, name: c.name, subs, sub: subs.map(s => s.name).join(' · '), cover: catCover(c), tile: c.tile || 'sq',
+      fx: c.cover_x ?? .5, fy: c.cover_y ?? .5, fz: c.cover_zoom || 1 };
   }
+  // обложка плитки: картина с точкой кадра и приближением, как выставили в админке
+  const coverImg = info => info.cover ? `<img class="ti" src="${info.cover}" alt="" loading="lazy" style="object-position:${info.fx * 100}% ${info.fy * 100}%;transform:scale(${info.fz});transform-origin:${info.fx * 100}% ${info.fy * 100}%">` : '';
+  const TILE_CLS = { sq: '', wide: 'wide', tall: 'tall', big: 'big' };
   function renderBento() {
-    // плитки — по фильмам и сериалам: «Sopranos», «Breaking Bad»… (название картины до «№»)
-    const T = works();
-    const tiles = T.map(w => ({ id: w.id }));
-    if (S.data.new.length) tiles.splice(Math.min(3, tiles.length), 0, { id: 'new', wide: true });
-    // первая — большая, если рядом есть две плитки; последняя одиночная — во всю ширину
-    if (T.length >= 3) tiles[0].big = true;
-    // одиночная плитка в ряду растягивается на всю ширину, чтобы не было дыр
-    const start = tiles[0] && tiles[0].big ? 3 : 0;
-    let run = [];
-    const flush = () => { if (run.length % 2) run[run.length - 1].wide = true; run = []; };
-    tiles.forEach((t, i) => { if (i < start) return; if (t.wide) return flush(); run.push(t); });
-    flush();
+    // категории — это фильмы и сериалы; размер плиток и порядок задаются в админке
+    const tiles = tops().filter(c => catProducts(c.id).length).map(c => ({ id: c.id }));
+    if (S.data.new.length) tiles.push({ id: 'new' });   // «Новинки» — последней, во всю ширину
     $('bento').innerHTML = tiles.map((t, i) => {
       const info = catInfo(t.id), n = catProducts(t.id).length;
-      const cls = (t.big ? 'big ' : '') + (t.wide ? 'wide ' : '') + (t.id === 'new' ? 'wall' : '');
+      const cls = t.id === 'new' ? 'wide wall' : TILE_CLS[info.tile] || '';
       const art = t.id === 'new' ? catProducts('new').slice(0, 2).map((p, k) => `<canvas data-pid="${p.id}" style="left:${k ? 58 : 6}%;width:${k ? 36 : 58}%"></canvas>`).join('') : '';
-      return `<button class="tile ${cls}${info.name.length > 13 ? ' long' : ''}" data-cat="${t.id}" style="--d:${(i * 1.3).toFixed(1)}s;${info.cover ? `background-image:url('${info.cover}')` : ''}">${art}
+      return `<button class="tile ${cls}${info.name.length > 13 ? ' long' : ''}" data-cat="${t.id}" style="--d:${(i * 1.3).toFixed(1)}s">${t.id === 'new' ? art : coverImg(info)}
         <div class="shade"></div><div class="gl"></div><div class="cnt">${n}</div><div class="lb"><b>${esc(info.name)}</b></div></button>`;
     }).join('');
   }
@@ -262,7 +241,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   const DUR = 720, EASE = 'cubic-bezier(.65,0,.25,1)';
   function catPage(info) {
     const items = catProducts(info.id);
-    return `<div class="cp-hero" style="${info.cover ? `background-image:url('${info.cover}')` : ''}"><button class="cp-back press" data-cpback aria-label="Назад">${ICON_BACK}</button></div>
+    return `<div class="cp-hero" style="${info.cover ? `background-image:url('${info.cover}');background-position:${(info.fx ?? .5) * 100}% ${(info.fy ?? .5) * 100}%` : ''}"><button class="cp-back press" data-cpback aria-label="Назад">${ICON_BACK}</button></div>
       <div class="cp-h"><h1>${esc(info.name)}</h1><p>${items.length} ${plural(items.length, 'картина', 'картины', 'картин')}</p></div>
       ${info.subs.length ? `<div class="chips"><button class="chip on" data-cpsub="">Все</button>${info.subs.map(s => `<button class="chip" data-cpsub="${s.id}">${esc(s.name)}</button>`).join('')}</div>` : ''}
       <div class="grid" data-cpgrid>${items.map((p, i) => card(p, i + 3)).join('')}</div>`;
