@@ -1,10 +1,11 @@
 """Сериализация и расчёт цены. Та же логика повторена в static/shared/render.js для витрины."""
-from datetime import date
+from collections import Counter
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import Admin, Category, Frame, Option, OptionValue, Product, ProductType, Promo, Setting
+from .models import Admin, Category, Frame, Option, OptionValue, Order, Product, ProductType, Promo, Setting
 
 DEFAULT_SETTINGS = {
     "shop_name": "Woopikse Gallery",
@@ -18,6 +19,9 @@ DEFAULT_SETTINGS = {
     ],
     "currency": "грн",
     "avatar": "",  # ключ в хранилище; пусто = логотип по умолчанию static/app/avatar.jpg
+    "hits_count": 6,   # сколько картин в «Хитах продаж»
+    "hits_days": 30,   # за сколько последних дней считать заказы
+    "new_days": 30,    # сколько дней картина считается новинкой
 }
 
 
@@ -96,7 +100,35 @@ def categories(db: Session, only_active=True) -> list[dict]:
     q = select(Category).order_by(Category.sort, Category.id)
     if only_active:
         q = q.where(Category.is_active.is_(True))
-    return [row(c) for c in db.scalars(q)]
+    return [row(c) | {"cover_url": media_url(c.cover_key)} for c in db.scalars(q)]
+
+
+def order_counts(db: Session, days: int) -> Counter:
+    """Сколько раз каждая картина попадала в заказы за последние дни. Видно только в админке."""
+    since = datetime.utcnow() - timedelta(days=max(1, int(days or 30)))
+    cnt = Counter()
+    for o in db.scalars(select(Order).where(Order.created_at >= since)):
+        ids = {i.get("product_id") for i in (o.items or []) if isinstance(i, dict)} or {o.product_id}
+        for pid in ids:
+            if pid:
+                cnt[int(pid)] += 1
+    return cnt
+
+
+def hit_ids(db: Session, settings: dict, products: list[Product]) -> list[int]:
+    """Хиты: сначала закреплённые вручную, потом самые заказываемые. Скрытые — никогда."""
+    n = max(0, int(settings.get("hits_count") or 6))
+    pinned = [p.id for p in products if p.hit == "pin"]
+    cnt = order_counts(db, settings.get("hits_days") or 30)
+    ok = {p.id for p in products if p.hit not in ("pin", "hide")}
+    auto = [pid for pid, c in cnt.most_common() if pid in ok and c > 0]
+    return (pinned + auto)[:n]
+
+
+def new_ids(settings: dict, products: list[Product]) -> list[int]:
+    since = datetime.utcnow() - timedelta(days=max(1, int(settings.get("new_days") or 30)))
+    fresh = [p for p in products if p.created_at and p.created_at >= since]
+    return [p.id for p in sorted(fresh, key=lambda p: p.created_at, reverse=True)]
 
 
 def resolve_price(product: Product, ptype: dict, selection: dict[int, int]):

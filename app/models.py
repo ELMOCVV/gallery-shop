@@ -20,6 +20,7 @@ class Category(Base):
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"), nullable=True)
     sort: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    cover_key: Mapped[str | None] = mapped_column(String(300), nullable=True)  # своя обложка плитки; пусто = картина из категории
 
 
 class Frame(Base):
@@ -88,6 +89,7 @@ class Product(Base):
     enabled_values: Mapped[list] = mapped_column(JSON, default=list)  # id значений, отмеченных галочками
     prices: Mapped[dict] = mapped_column(JSON, default=dict)          # {"12-34": 1500}
     badges: Mapped[list] = mapped_column(JSON, default=list)          # ["Хит", "Новинка"]
+    hit: Mapped[str] = mapped_column(String(10), default="auto")      # auto — по заказам | pin — всегда в хитах | hide — никогда
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     sort: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
@@ -99,6 +101,7 @@ class Promo(Base):
     title: Mapped[str] = mapped_column(String(200))
     text: Mapped[str] = mapped_column(Text, default="")
     image_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    kind: Mapped[str] = mapped_column(String(20), default="banner")    # banner — просто баннер | bundle3 — акция 1+1=3
     link_type: Mapped[str] = mapped_column(String(20), default="none")  # none | category | product | url
     link_value: Mapped[str] = mapped_column(String(300), default="")
     starts_at: Mapped[str] = mapped_column(String(10), default="")     # YYYY-MM-DD, пусто = без ограничения
@@ -128,6 +131,7 @@ class Order(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     product_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    items: Mapped[list | None] = mapped_column(JSON, nullable=True)   # [{product_id, title, price, gift, options}]
     customer: Mapped[dict] = mapped_column(JSON, default=dict)
     text: Mapped[str] = mapped_column(Text, default="")
     price: Mapped[int] = mapped_column(Integer, default=0)

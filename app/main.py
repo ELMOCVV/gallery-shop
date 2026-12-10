@@ -13,8 +13,8 @@ from .auth import (clear_session_cookie, client_ip, current_admin, find_admin, r
                    set_session_cookie)
 from .config import BASE_DIR, BOT_TOKEN, DEV_LOGIN, MANAGER_USERNAME, PUBLIC_URL
 from .db import Base, SessionLocal, engine, get_db
-from .logic import (active_promos, categories, frames_list, get_settings, product_dict,
-                    resolve_price, row, type_tree)
+from .logic import (active_promos, categories, frames_list, get_settings, hit_ids, new_ids, order_counts,
+                    product_dict, resolve_price, row, type_tree)
 from .models import Admin, Category, Frame, Option, OptionValue, Order, Product, ProductType, Promo, Setting
 from .seed import seed
 
@@ -31,14 +31,46 @@ def startup():
         seed(db)
     with SessionLocal() as db:
         use_real_frames(db)
+    with SessionLocal() as db:
+        make_bundle_promo(db)
+    with SessionLocal() as db:
+        hit_badges_to_pins(db)
+
+
+def make_bundle_promo(db: Session):
+    """Один раз: акция «1+1» из первой версии становится настоящей механикой 1+1=3."""
+    if db.get(Setting, "migr_bundle3"):
+        return
+    if not db.scalars(select(Promo).where(Promo.kind == "bundle3")).first():
+        pr = db.scalars(select(Promo).where(Promo.title.like("%1+1%"))).first()
+        if pr:
+            pr.kind, pr.title, pr.text, pr.link_type = "bundle3", "1+1=3", "Выберите две картины — третья в подарок", "none"
+        else:
+            db.add(Promo(kind="bundle3", title="1+1=3", text="Выберите две картины — третья в подарок", is_active=False))
+    db.add(Setting(key="migr_bundle3", value=True))
+    db.commit()
+
+
+def hit_badges_to_pins(db: Session):
+    """Один раз: ручная метка «Хит» → «закреплён в хитах» (метка теперь ставится сама по заказам)."""
+    if not db.get(Setting, "migr_hit_badges"):
+        for p in db.scalars(select(Product)):
+            if "Хит" in (p.badges or []):
+                p.badges = [b for b in p.badges if b != "Хит"]
+                p.hit = "pin"
+        db.add(Setting(key="migr_hit_badges", value=True))
+        db.commit()
 
 
 def migrate():
     """Добавляет новые колонки в уже существующую базу (create_all этого не делает)."""
     from sqlalchemy import inspect, text
-    new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5"},
+    new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5", "hit": "VARCHAR(10) DEFAULT 'auto'"},
                 "admins": {"token_version": "INTEGER DEFAULT 0"},
-                "frames": {"slice_px": "INTEGER"}}
+                "frames": {"slice_px": "INTEGER"},
+                "categories": {"cover_key": "VARCHAR(300)"},
+                "promos": {"kind": "VARCHAR(20) DEFAULT 'banner'"},
+                "orders": {"items": "JSON"}}
     insp = inspect(engine)
     with engine.begin() as conn:
         for table, cols in new_cols.items():
@@ -140,16 +172,23 @@ def manager_username(settings: dict) -> str:
 def catalog(db: Session = Depends(get_db)):
     types = type_tree(db)
     tmap = {t["id"]: t for t in types}
-    products = db.scalars(select(Product).where(Product.is_active.is_(True)).order_by(Product.sort, Product.id.desc()))
+    products = db.scalars(select(Product).where(Product.is_active.is_(True)).order_by(Product.sort, Product.id.desc())).all()
     settings = get_settings(db)
     settings["manager"] = manager_username(settings)
+    pub = []
+    for p in products:
+        d = product_dict(p, tmap)
+        d.pop("hit", None)             # как отмечены хиты — дело админки
+        pub.append(d)
     return {
         "settings": settings,
         "categories": categories(db),
         "types": types,
         "frames": frames_list(db),
-        "products": [product_dict(p, tmap) for p in products],
+        "products": pub,
         "promos": active_promos(db),
+        "hits": hit_ids(db, settings, products),   # только порядок, без количества заказов
+        "new": new_ids(settings, products),
     }
 
 
@@ -161,6 +200,51 @@ def me(payload: dict = Body(...), db: Session = Depends(get_db)):
     return {"is_admin": bool(user and find_admin(db, user))}
 
 
+MAX_ITEMS = 20
+
+
+def _price_item(db: Session, types: list, raw: dict):
+    """Проверяет одну позицию заказа и считает цену на сервере (клиенту не верим)."""
+    try:
+        product = db.get(Product, int(raw.get("product_id", 0)))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Неверный товар")
+    if not product or not product.is_active:
+        raise HTTPException(404, "Товар не найден")
+    ptype = next((t for t in types if t["id"] == product.type_id), None)
+    if not ptype:
+        raise HTTPException(400, "У товара не задан тип")
+    try:
+        selection = {int(k): int(v) for k, v in (raw.get("selection") or {}).items()}
+    except (TypeError, ValueError, AttributeError):
+        raise HTTPException(400, "Неверный вариант")
+    price, chosen, err = resolve_price(product, ptype, selection)
+    if err:
+        raise HTTPException(400, f"{product.title}: {err}")
+    return {"product_id": product.id, "title": product.title, "type": ptype["name"], "price": price,
+            "options": [[o["name"], v["name"]] for o, v in chosen],
+            "promo": bool(raw.get("promo")), "gift": bool(raw.get("gift"))}
+
+
+def _check_bundle(db: Session, items: list):
+    """Акция 1+1=3: в группе акции ровно две платные и одна в подарок, подарок не дороже самой дешёвой."""
+    group = [i for i in items if i["promo"]]
+    if not group:
+        if any(i["gift"] for i in items):
+            raise HTTPException(400, "Подарок возможен только по акции")
+        return None
+    promo = next((p for p in active_promos(db) if p.get("kind") == "bundle3"), None)
+    if not promo:
+        raise HTTPException(400, "Акция 1+1=3 сейчас не действует")
+    paid = [i for i in group if not i["gift"]]
+    gifts = [i for i in group if i["gift"]]
+    if len(paid) != 2 or len(gifts) != 1:
+        raise HTTPException(400, "По акции нужно выбрать две картины и одну в подарок")
+    if gifts[0]["price"] > min(i["price"] for i in paid):
+        raise HTTPException(400, "Подарок не может стоить дороже выбранных картин")
+    return promo
+
+
 @app.post("/api/orders")
 async def create_order(request: Request, payload: dict = Body(...), db: Session = Depends(get_db)):
     # заказ только из Telegram: подпись подтверждает, что это настоящий пользователь
@@ -169,31 +253,32 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
         raise HTTPException(403, "Откройте витрину в Telegram, чтобы оформить заказ")
     rate_limit(f"order:{user['id']}", 5, 600)          # не больше 5 заказов за 10 минут с аккаунта
     rate_limit(f"order-ip:{client_ip(request)}", 20, 600)
-    try:
-        product = db.get(Product, int(payload.get("product_id", 0)))
-    except (TypeError, ValueError):
-        raise HTTPException(400, "Неверный товар")
-    if not product or not product.is_active:
-        raise HTTPException(404, "Товар не найден")
-    ptype = next((t for t in type_tree(db) if t["id"] == product.type_id), None)
-    if not ptype:
-        raise HTTPException(400, "У товара не задан тип")
-    try:
-        selection = {int(k): int(v) for k, v in (payload.get("selection") or {}).items()}
-    except (TypeError, ValueError, AttributeError):
-        raise HTTPException(400, "Неверный вариант")
-    price, chosen, err = resolve_price(product, ptype, selection)
-    if err:
-        raise HTTPException(400, err)
+
+    raw_items = payload.get("items")
+    if raw_items is None and payload.get("product_id"):          # старый формат: одна картина
+        raw_items = [{"product_id": payload.get("product_id"), "selection": payload.get("selection")}]
+    if not isinstance(raw_items, list) or not raw_items:
+        raise HTTPException(400, "Заказ пуст")
+    if len(raw_items) > MAX_ITEMS:
+        raise HTTPException(400, "Слишком много позиций")
+    types = type_tree(db)
+    items = [_price_item(db, types, r if isinstance(r, dict) else {}) for r in raw_items]
+    promo = _check_bundle(db, items)
 
     settings = get_settings(db)
     cur = settings.get("currency", "грн")
-    lines = [f"🖼 {product.title} (арт. {product.id})", f"Тип: {ptype['name']}"]
-    lines += [f"{o['name']}: {v['name']}" for o, v in chosen]
-    lines.append(f"Цена: {price} {cur}")
+    lines = []
+    for n, it in enumerate(items, 1):
+        opts = ", ".join(v for _, v in it["options"])
+        price = f"0 {cur} — подарок по акции" if it["gift"] else f"{it['price']} {cur}"
+        lines.append(f"{n}. {it['title']} (арт. {it['product_id']})\n   {it['type']}{', ' + opts if opts else ''} — {price}")
+    total = sum(i["price"] for i in items if not i["gift"])
+    if promo:
+        lines.append(f"\nАкция «{promo['title']}»: подарок −{sum(i['price'] for i in items if i['gift'])} {cur}")
+    lines.append(f"Итого: {total} {cur}")
     order_text = "\n".join(lines)
 
-    order = Order(product_id=product.id, customer=user, text=order_text, price=price)
+    order = Order(product_id=items[0]["product_id"], items=items, customer=user, text=order_text, price=total)
     db.add(order)
     db.commit()
 
@@ -315,6 +400,8 @@ def admin_data(admin: Admin = Depends(current_admin), db: Session = Depends(get_
         "promos": promos,
         "admins": [row(a) for a in db.scalars(select(Admin).order_by(Admin.id))],
         "orders": orders,
+        "hit_stats": dict(order_counts(db, settings.get("hits_days") or 30)),
+        "hits": hit_ids(db, settings, db.scalars(select(Product).where(Product.is_active.is_(True))).all()),
         "webhook_hint": bool(PUBLIC_URL),
     }
 
@@ -324,6 +411,10 @@ def _clean(model, data: dict) -> dict:
     out = {k: v for k, v in data.items() if k in cols}
     if model is Product and "photo_keys" in data:
         out["photos"] = data["photo_keys"]
+    if model is Product and "hit" in out and out["hit"] not in ("auto", "pin", "hide"):
+        out["hit"] = "auto"
+    if model is Promo and "kind" in out and out["kind"] not in ("banner", "bundle3"):
+        out["kind"] = "banner"
     if model is Admin and out.get("username"):
         out["username"] = out["username"].lstrip("@")
     for k, v in list(out.items()):  # пустые строки в числовых полях → None
@@ -458,6 +549,8 @@ async def upload(kind: str, file: UploadFile = File(...), admin: Admin = Depends
             return images.process_avatar(data)
         if kind == "promo":
             return images.process_simple(data, "promos", max_side=1400)
+        if kind == "cover":
+            return images.process_simple(data, "covers", max_side=1200)
     except HTTPException:
         raise
     except Exception:

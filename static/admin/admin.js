@@ -257,7 +257,7 @@
       <input id="pSearch" placeholder="Поиск по названию" value="${esc(productFilter)}" style="width:240px">
       <button class="btn" id="pAdd">+ Добавить товар</button></div>
       ${q ? '<p class="muted">Во время поиска перетаскивание отключено.</p>' : ''}
-      <table class="t"><thead><tr><th></th><th></th><th>Название</th><th>Категория</th><th>Тип</th><th>Цена от</th><th>Метки</th><th></th></tr></thead>
+      <table class="t"><thead><tr><th></th><th></th><th>Название</th><th>Категория</th><th>Тип</th><th>Цена от</th><th>Хиты · заказы</th><th>Метки</th><th></th></tr></thead>
       <tbody ${q ? '' : 'data-sortable="products"'}>
       ${list.map((p, i) => `<tr class="${p.is_active ? '' : 'off'}" data-id="${p.id}">
         <td>${q ? '' : grip(i + 1)}</td>
@@ -265,12 +265,19 @@
         <td><b>${esc(p.title)}</b>${p.is_active ? '' : ' <span class="muted">(скрыт)</span>'}</td>
         <td>${esc(catName(p.category_id))}</td><td>${esc(typeName(p.type_id))}</td>
         <td>${p.min_price ? p.min_price + ' ' + esc(D.settings.currency) : '<span class="muted">нет цен</span>'}</td>
+        <td>${hitCell(p)}</td>
         <td>${(p.badges || []).map(b => `<span class="pill">${esc(b)}</span>`).join('')}</td>
         <td class="act"><button class="btn sm sec" data-edit="${p.id}">Изменить</button>
           <button class="btn danger" data-del="products:${p.id}" data-confirm="Удалить товар «${esc(p.title)}»?">Удалить</button></td></tr>`).join('')
-        || '<tr><td colspan="8" class="muted">Товаров пока нет</td></tr>'}
+        || '<tr><td colspan="9" class="muted">Товаров пока нет</td></tr>'}
       </tbody></table>`;
   };
+  // хиты: место на витрине и сколько раз картину заказывали (видно только здесь, покупателю — нет)
+  function hitCell(p) {
+    const n = (D.hit_stats || {})[p.id] || 0, place = (D.hits || []).indexOf(p.id);
+    const mode = p.hit === 'pin' ? '<span class="pill">закреплён</span>' : p.hit === 'hide' ? '<span class="pill">не показывать</span>' : '';
+    return `${place >= 0 ? `<b>№${place + 1}</b> ` : ''}${mode}<span class="muted">${n} зак.</span>`;
+  }
   afterRender.products = () => {
     $('pSearch').oninput = e => { productFilter = e.target.value; const pos = e.target.selectionStart; render(); $('pSearch').focus(); $('pSearch').setSelectionRange(pos, pos); };
     $('pAdd').onclick = () => editProduct(null);
@@ -279,7 +286,7 @@
 
   // ---------- редактор товара ----------
   let E = null, pvSel = {}, pvImg = null, pvTilt = false;
-  const BADGES = ['Хит', 'Новинка', 'Акция', 'Скидка'];
+  const BADGES = ['Новинка', 'Акция', 'Скидка'];   // «Хит» ставится сам по заказам
 
   async function editProduct(p) {
     E = p ? JSON.parse(JSON.stringify(p)) : {
@@ -287,6 +294,8 @@
       badges: [], is_active: true, sort: 0, enabled_values: [], prices: {}, photo_keys: [],
       image_key: null, large_key: null, thumb_key: null, image_w: 0, image_h: 0, large_url: null, crop_x: 0.5, crop_y: 0.5,
     };
+    if (!E.hit) E.hit = (E.badges || []).includes('Хит') ? 'pin' : 'auto';   // старая ручная метка → закреплён в хитах
+    E.badges = (E.badges || []).filter(b => b !== 'Хит');
     if (E.crop_x == null) E.crop_x = 0.5;
     if (E.crop_y == null) E.crop_y = 0.5;
     if (!p) { // новый товар: сразу отмечаем все значения типа (потом можно снять)
@@ -318,7 +327,9 @@
               <label class="f">Название<input id="peTitle" value="${esc(E.title)}" placeholder="Sons of Anarchy №1"></label>
               <label class="f">Категория<select id="peCat">${catOptions(E.category_id)}</select></label>
               <label class="f">Тип товара<select id="peType">${D.types.map(t => opt(t.id, t.name, E.type_id)).join('')}</select></label>
+              <label class="f">Хиты продаж<select id="peHit">${opt('auto', 'по заказам (сам)', E.hit)}${opt('pin', 'всегда в хитах', E.hit)}${opt('hide', 'никогда не показывать', E.hit)}</select></label>
             </div>
+            ${E.id ? `<p class="muted" style="margin:6px 0 0">Заказов за ${D.settings.hits_days || 30} дн.: <b>${(D.hit_stats || {})[E.id] || 0}</b> — видно только в админке.</p>` : ''}
             <label class="f" style="margin-top:10px">Описание<textarea id="peDesc" placeholder="Метод нанесения, материалы…">${esc(E.description)}</textarea></label>
             <div class="row" style="margin-top:10px">
               ${BADGES.map(b => `<label class="check"><input type="checkbox" class="peBadge" value="${b}" ${E.badges.includes(b) ? 'checked' : ''}>${b}</label>`).join('')}
@@ -497,7 +508,7 @@
     if (!Object.keys(prices).length && !await ask('Не указана ни одна цена — товар нельзя будет заказать. Сохранить?')) return;
     const body = {
       title, description: $('peDesc').value, type_id: E.type_id, category_id: $('peCat').value ? +$('peCat').value : null,
-      is_active: $('peActive').checked,
+      is_active: $('peActive').checked, hit: $('peHit').value,
       badges: [...[...document.querySelectorAll('.peBadge:checked')].map(c => c.value), ...custom],
       enabled_values: E.enabled_values, prices, photo_keys: E.photo_keys,
       image_key: E.image_key, large_key: E.large_key, thumb_key: E.thumb_key, image_w: E.image_w, image_h: E.image_h,
@@ -520,6 +531,9 @@
       <input data-f="name" value="${esc(c.name)}">
       <select data-f="parent_id" data-int>${catOptions(c.parent_id, true, c.id).replace('— без категории —', '— верхний уровень —')}</select>
       <label class="check"><input type="checkbox" data-f="is_active" ${c.is_active ? 'checked' : ''}>видна</label>
+      ${c.parent_id ? '' : `<span class="sw" data-preview title="Обложка плитки на главной" style="border-radius:8px;width:44px;height:44px;background:#2a2622 center/cover;${c.cover_url ? `background-image:url('${c.cover_url}')` : ''}"></span>
+      <label class="btn sm sec" title="Своя обложка плитки. Без неё берётся картина из категории">Обложка<input type="file" accept="image/*" data-upload="cover" data-target="cover_key" hidden></label>
+      <input type="hidden" data-f="cover_key" value="${esc(c.cover_key || '')}">`}
       <span class="muted">${D.products.filter(p => p.category_id === c.id).length} тов.</span>
       <button class="btn sm sec" data-save="categories:${c.id}">Сохранить</button>
       <button class="btn danger" data-del="categories:${c.id}" data-confirm="Удалить категорию «${esc(c.name)}»? Товары останутся без категории.">Удалить</button></div>`;
@@ -528,7 +542,7 @@
         <input data-f="name" placeholder="Например: Криминал" style="max-width:260px">
         <select data-f="parent_id" data-int style="max-width:260px">${catOptions(null).replace('— без категории —', '— верхний уровень —')}</select>
         <button class="btn" data-add="categories">Добавить</button></div>
-        <p class="muted">Подкатегория — выберите родителя. На витрине подкатегории появляются вторым рядом при выборе категории.</p></div>
+        <p class="muted">Подкатегория — выберите родителя. На главной верхние категории — плитки (обложка: своя или первая картина категории), подкатегории — кнопки внутри.</p></div>
       <div class="cat-list" data-sortable="categories">
       ${tops.map((t, i) => `<div class="cat-item" data-id="${t.id}">${rowH(t, i)}
         <div class="cat-children" data-sortable="categories">${D.categories.filter(c => c.parent_id === t.id)
@@ -645,9 +659,10 @@
   // АКЦИИ
   // =====================================================================
   SECTIONS.promos = () => `<div class="head"><h2>Акции и баннеры</h2></div>
-    <p class="muted" style="margin-top:-8px">Активные акции показываются баннером сверху витрины (несколько — листаются сами). Покупатель может скрыть баннер.</p>
+    <p class="muted" style="margin-top:-8px">«Акция 1+1=3» — большая карточка на главной: покупатель выбирает две картины, третью получает в подарок (не дороже самой дешёвой из двух).
+      Работает одна такая акция; дата конца показывается как «Ещё N дней». «Баннер» — простая полоска с текстом под ней.</p>
     <div data-sortable="promos">${D.promos.map((p, i) => promoCard(p, i)).join('')}</div>
-    ${promoCard({ id: null, title: '', text: '', image_key: '', link_type: 'none', link_value: '', starts_at: '', ends_at: '', is_active: true })}`;
+    ${promoCard({ id: null, kind: 'banner', title: '', text: '', image_key: '', link_type: 'none', link_value: '', starts_at: '', ends_at: '', is_active: true })}`;
   function promoCard(p, i) {
     const isNew = !p.id;
     const linkInput = p.link_type === 'category' ? `<select data-f="link_value">${catOptions(p.link_value, false)}</select>`
@@ -655,8 +670,9 @@
         : `<input data-f="link_value" value="${esc(p.link_value)}" placeholder="${p.link_type === 'url' ? 'https://…' : '—'}">`;
     return `<div class="panel" data-row ${isNew ? '' : `data-id="${p.id}"`}><h3 class="type-head">${isNew ? 'Новая акция' : grip(i + 1) + esc(p.title)}</h3>
       <div class="grid3">
-        <label class="f">Заголовок<input data-f="title" value="${esc(p.title)}" placeholder="Акция 1+1"></label>
-        <label class="f" style="grid-column:span 2">Текст<input data-f="text" value="${esc(p.text)}"></label>
+        <label class="f">Вид<select data-f="kind">${opt('bundle3', 'Акция 1+1=3', p.kind)}${opt('banner', 'Баннер', p.kind || 'banner')}</select></label>
+        <label class="f">Заголовок<input data-f="title" value="${esc(p.title)}" placeholder="1+1=3"></label>
+        <label class="f">Текст<input data-f="text" value="${esc(p.text)}" placeholder="Выберите две картины — третья в подарок"></label>
         <label class="f">По нажатию<select data-f="link_type" data-relink>${opt('none', 'ничего', p.link_type)}${opt('category', 'открыть категорию', p.link_type)}${opt('product', 'открыть товар', p.link_type)}${opt('url', 'открыть ссылку', p.link_type)}</select></label>
         <label class="f">Куда${linkInput}</label>
         <label class="f">Фон (необязательно)<div class="row" style="flex-wrap:nowrap"><span class="sw" data-preview style="border-radius:8px;width:60px;background-size:cover;background-image:url('${p.image_url || ''}')"></span>
@@ -681,7 +697,7 @@
   // ЗАКАЗЫ
   // =====================================================================
   SECTIONS.orders = () => `<div class="head"><h2>Заказы</h2></div>
-    <p class="muted" style="margin-top:-8px">Сюда попадают все нажатия «Заказать» — даже если покупатель потом не отправил сообщение менеджеру.</p>
+    <p class="muted" style="margin-top:-8px">Сюда попадают все нажатия «Отправить заказ менеджеру» — даже если покупатель потом не отправил сообщение. По ним считаются хиты.</p>
     <table class="t"><tr><th>№</th><th>Когда</th><th>Покупатель</th><th>Заказ</th><th>Сумма</th></tr>
     ${D.orders.map(o => {
     const c = o.customer || {};
@@ -712,6 +728,9 @@
         <label class="f">Подзаголовок<input data-f="tagline" value="${esc(s.tagline)}"></label>
         <label class="f">Менеджер (куда уходят заказы), без @<input data-f="manager" value="${esc(s.manager)}"></label>
         <label class="f">Валюта<input data-f="currency" value="${esc(s.currency)}"></label>
+        <label class="f">Сколько картин в «Хитах продаж»<input type="number" min="0" max="20" data-f="hits_count" value="${esc(s.hits_count ?? 6)}"></label>
+        <label class="f">Хиты считать по заказам за, дней<input type="number" min="1" max="365" data-f="hits_days" value="${esc(s.hits_days ?? 30)}"></label>
+        <label class="f">Картина — «новинка» первые, дней<input type="number" min="1" max="365" data-f="new_days" value="${esc(s.new_days ?? 30)}"></label>
       </div>
       <label class="f" style="margin-top:10px">Текст «О нас»<textarea data-f="about">${esc(s.about)}</textarea></label>
       <h3 style="margin-top:16px">Ссылки (вкладка «О нас»)</h3>

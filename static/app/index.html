@@ -6,7 +6,7 @@
   <title>Галерея</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&family=Oswald:wght@500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -19,9 +19,6 @@
       </div>
     </div>
     <div class="top-actions">
-      <button class="icon-btn" id="btnSearch" aria-label="Поиск">
-        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      </button>
       <button class="icon-btn" id="btnAbout" aria-label="О нас">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
       </button>
@@ -31,18 +28,62 @@
     </div>
   </header>
 
-  <div class="searchbar" id="searchBar" hidden>
-    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input id="searchInput" type="search" placeholder="Название фильма или картины" autocomplete="off">
-    <button id="searchClose" class="link-btn">Отмена</button>
-  </div>
+  <main id="views">
+    <!-- главная -->
+    <section class="view on" id="v-home">
+      <button class="search-btn press" id="homeSearch" data-in>
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Фильм, герой или название картины
+      </button>
+      <div id="deal"></div>
+      <div id="banners"></div>
+      <div id="hitsSec" hidden>
+        <div class="sec" data-in><h2>Хиты продаж</h2><button class="more" data-go="catalog">Все<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button></div>
+        <div class="hits" id="hits"></div>
+      </div>
+      <div class="sec" data-in><h2>Категории</h2></div>
+      <div class="bento" id="bento" data-in></div>
+      <button class="allbar press" data-go="catalog" data-in><b>Все картины</b><span id="allCount"></span></button>
+    </section>
 
-  <div id="promo"></div>
-  <nav class="chips" id="cats"></nav>
-  <nav class="chips sub" id="subcats"></nav>
+    <!-- каталог -->
+    <section class="view" id="v-catalog">
+      <h1 class="ptitle">Каталог</h1>
+      <div class="searchbar">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="searchInput" type="search" placeholder="Фильм, герой или название картины" autocomplete="off" enterkeyhint="search">
+        <button id="searchClear" class="link-btn" hidden>Очистить</button>
+      </div>
+      <nav class="chips" id="cats"></nav>
+      <nav class="chips sub" id="subcats"></nav>
+      <div class="grid" id="grid"></div>
+      <div class="empty" id="empty" hidden>Ничего не нашлось</div>
+    </section>
 
-  <main class="grid" id="grid"></main>
-  <div class="empty" id="empty" hidden>Ничего не нашлось</div>
+    <!-- заказ -->
+    <section class="view" id="v-cart">
+      <h1 class="ptitle">Мой заказ</h1>
+      <div id="cartBox"></div>
+    </section>
+  </main>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab on" data-tab="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg>Главная</button>
+    <button class="tab" data-tab="catalog"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>Каталог</button>
+    <button class="tab" data-tab="cart"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg>Мой заказ<i class="dot" id="cartDot"></i></button>
+  </nav>
+
+  <!-- выбор по акции 1+1=3 -->
+  <section class="pick" id="pick" hidden>
+    <div class="pk-top">
+      <div class="rw">
+        <button class="pk-close press" id="pkClose" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        <div><h2 id="pkTitle"></h2><p id="pkSub"></p></div>
+      </div>
+      <div class="steps"><i class="on"></i><i id="st2"></i></div>
+    </div>
+    <div class="grid" id="pkGrid"></div>
+    <div class="pk-bar"><div class="slot" id="sl0"></div><div class="slot" id="sl1"></div><div class="slot" id="sl2"></div><button class="go press" id="pkGo" disabled></button></div>
+  </section>
 
   <!-- карточка товара -->
   <section class="sheet" id="product" hidden>
@@ -67,7 +108,24 @@
       <div class="price" id="pPrice"></div>
       <div class="price-note" id="pNote"></div>
     </div>
-    <button class="buy" id="buyBtn">Заказать</button>
+    <button class="buy" id="buyBtn">В заказ</button>
+  </div>
+
+  <!-- подарок: прожектор и рама -->
+  <div class="gift-ov" id="gift">
+    <div class="spot"></div><canvas class="dust" id="dust"></canvas>
+    <div class="gframe"><canvas class="gblank" id="gEmpty"></canvas><canvas class="gart" id="gArt"></canvas><div class="glint"></div></div>
+    <div class="tx"><small id="gK"></small><b id="gT"></b><p id="gP"></p><button id="giftGo"></button></div>
+  </div>
+
+  <!-- готовое сообщение менеджеру -->
+  <div class="osheet-bg" id="osheetBg"></div>
+  <div class="osheet" id="osheet">
+    <div class="grab"></div>
+    <b>Заказ готов</b>
+    <p>Откроется чат с менеджером, сообщение уже написано — останется нажать «Отправить».</p>
+    <pre class="msg" id="msgPrev"></pre>
+    <button class="buy wide press" id="sendGo">Открыть чат с менеджером</button>
   </div>
 
   <!-- о нас -->

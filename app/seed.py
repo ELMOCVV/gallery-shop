@@ -116,6 +116,6 @@ def seed(db: Session):
                        description="Демо-товар для проверки витрины. Удалите его, когда добавите настоящие картины.",
                        **img))
 
-    db.add(Promo(title="Акция 1+1", text="Вторая картина — в подарок. Подробности у менеджера.",
+    db.add(Promo(kind="bundle3", title="1+1=3", text="Выберите две картины — третья в подарок",
                  link_type="category", link_value=str(films.id), sort=1))
     db.commit()
