@@ -206,3 +206,4 @@ tr.dragging td { background: #fff8ea; }
   .board:not(.arch) { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; margin: 0 -12px; padding: 0 12px 8px; scroll-padding: 0 12px; }
   .board:not(.arch) .bcol { flex: 0 0 84%; scroll-snap-align: start; }
 }
+.t td input[data-f="name"] { min-width: 150px; }

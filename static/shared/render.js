@@ -201,7 +201,9 @@
     const FHcm = opts.reserveCm != null ? Hcm + 2 * Math.max(opts.reserveCm, fcm + mcm) : OHcm;
     const pxPerCm = (opts.fit ? Math.min(cw * opts.fit / FWcm, ch * opts.fit / FHcm)
                    : opts.thumb ? Math.min(cw * 0.80 / OWcm, ch * 0.80 / OHcm)
-                                : Math.min(cw * 0.88 / OWcm, (ch - 120) / OHcm)) * dpr;   // пикселей экрана на см
+                                : Math.min(cw * 0.88 / OWcm, Math.max(ch - 120, ch * .6) / OHcm)) * dpr;   // пикселей экрана на см
+    // маленький или ещё не показанный холст: рисовать нечего (раньше отрицательный размер вешал страницу)
+    if (!(pxPerCm > 0) || !cw || !ch) return;
 
     // всё считаем сразу в пикселях экрана — без лишних пересжатий
     canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);

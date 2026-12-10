@@ -653,7 +653,7 @@
     if (!demoImg) return;
     document.querySelectorAll('[data-fprev]').forEach(cv => {
       const f = D.frames.find(x => String(x.id) === cv.dataset.fprev);
-      if (f) Mockup.render(cv, { img: demoImg, base: 'poster', size: { width_cm: 40, height_cm: 30 }, frame: f, maxCm: 40 });
+      if (f) Mockup.render(cv, { img: demoImg, base: 'poster', size: { width_cm: 40, height_cm: 30 }, frame: f, maxCm: 40, fit: .86 });
     });
   };
 
