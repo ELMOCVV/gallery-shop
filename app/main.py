@@ -726,8 +726,11 @@ def create(entity: str, data: dict = Body(...), admin: Admin = Depends(current_a
             fields["sort"] = (db.scalar(select(func.min(Product.sort))) or 0) - 1
         else:                  # остальное — в конец
             fields["sort"] = (db.scalar(select(func.max(model.sort))) or 0) + 1
-    if model is Product and not fields.get("category_id") and fields.get("title"):
-        fields["category_id"] = work_category(db, fields["title"])   # категория-фильм по названию картины
+    # категория-фильм по названию картины: если не выбрана или выбрано «по названию»
+    if model is Product and (fields.get("category_id") in (None, "auto")) and data.get("category_id", "auto") == "auto":
+        fields["category_id"] = work_category(db, fields.get("title") or "")
+    elif model is Product and fields.get("category_id") == "auto":
+        fields["category_id"] = None
     obj = model(**fields)
     db.add(obj)
     db.commit()
@@ -741,7 +744,8 @@ def update(entity: str, oid: int, data: dict = Body(...), admin: Admin = Depends
     obj = db.get(model, oid) or _404()
     old_keys = _keys(obj)
     fields = _clean(model, data)
-    if model is Product and "category_id" in fields and not fields["category_id"]:
+    # «по названию картины» — категория-фильм из названия; пусто — без категории (убрали из категории)
+    if model is Product and fields.get("category_id") == "auto":
         fields["category_id"] = work_category(db, fields.get("title") or obj.title)
     for k, v in fields.items():
         setattr(obj, k, v)
