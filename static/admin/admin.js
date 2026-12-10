@@ -326,7 +326,7 @@
           <div class="panel">
             <div class="grid2">
               <label class="f">Название<input id="peTitle" value="${esc(E.title)}" placeholder="Sons of Anarchy №1"></label>
-              <label class="f">Фильм / сериал (категория)<select id="peCat">${catOptions(E.category_id).replace('— без категории —', '— по названию картины —')}</select></label>
+              <label class="f">Фильм / сериал (категория)<select id="peCat"><option value="auto">— по названию картины —</option>${catOptions(E.id ? (E.category_id ?? '') : 'none')}</select></label>
               <label class="f">Тип товара<select id="peType">${D.types.map(t => opt(t.id, t.name, E.type_id)).join('')}</select></label>
               <label class="f">Хиты продаж<select id="peHit">${opt('auto', 'по заказам (сам)', E.hit)}${opt('pin', 'всегда в хитах', E.hit)}${opt('hide', 'никогда не показывать', E.hit)}</select></label>
             </div>
@@ -510,7 +510,7 @@
     if (!E.image_key && !await ask('Картинка не загружена. Сохранить без неё?')) return;
     if (!Object.keys(prices).length && !await ask('Не указана ни одна цена — товар нельзя будет заказать. Сохранить?')) return;
     const body = {
-      title, description: $('peDesc').value, tags: $('peTags').value.trim(), type_id: E.type_id, category_id: $('peCat').value ? +$('peCat').value : null,
+      title, description: $('peDesc').value, tags: $('peTags').value.trim(), type_id: E.type_id, category_id: $('peCat').value === 'auto' ? 'auto' : $('peCat').value ? +$('peCat').value : null,
       is_active: $('peActive').checked, hit: $('peHit').value,
       badges: [...[...document.querySelectorAll('.peBadge:checked')].map(c => c.value), ...custom],
       enabled_values: E.enabled_values, prices, photo_keys: E.photo_keys,
@@ -543,10 +543,12 @@
       <div class="pshade"></div><div class="pgl"></div><div class="pcnt">${catCount(c)}</div><div class="plb"><b>${esc(c.name)}</b></div></div>`; };
   const tileSeg = (cur, attr) => `<div class="seg">${TILES.map(([k, n]) => `<button class="${k === cur ? 'on' : ''}" ${attr}="${k}" title="${n}"><i class="sh ${k}"></i>${n}</button>`).join('')}</div>`;
   function catPreview() {
-    const list = D.categories.filter(c => !c.parent_id && c.is_active && catCount(c));
-    return `<div class="phone"><div class="ph-h">Категории</div><div class="pbento">${list.map(c => ptile(c)).join('')}
-      <div class="ptile wide wall"><div class="plb"><b style="color:#2a241c;text-shadow:none">Новинки</b></div></div></div></div>
-      <p class="muted" style="margin-top:8px">«Новинки» появляются последней плиткой сами. Пустые и скрытые категории на главной не показываются.</p>`;
+    // пустые категории покажем призраком — видно, куда встанут, но на главной их нет, пока не добавлены картины
+    const list = D.categories.filter(c => !c.parent_id && c.is_active);
+    const empty = list.filter(c => !catCount(c)).length;
+    return `<div class="phone"><div class="ph-h">Категории</div><div class="pbento">${list.map(c => catCount(c) ? ptile(c)
+      : `<div class="ptile ${c.tile || 'sq'} ghost"><div class="plb"><b>${esc(c.name)}</b><span>пусто — на главной не видно</span></div></div>`).join('')}</div></div>
+      <p class="muted" style="margin-top:8px">${empty ? 'Пунктирные плитки — категории без картин: на главной они появятся, когда добавите картины (кнопка «Картины» в строке). ' : ''}Скрытые категории здесь не показаны.</p>`;
   }
   const drawCatPreview = () => { const el = $('catPrev'); if (el) el.innerHTML = catPreview(); };
   SECTIONS.categories = () => {
@@ -555,8 +557,10 @@
       ${grip(i + 1)}
       <button class="cthumb" data-cover="${c.id}" title="Обложка плитки">${ptile(c)}</button>
       <div class="cmain"><input data-f="name" data-cname="${c.id}" value="${esc(c.name)}">
-        <div class="row" style="gap:8px;margin-top:6px">${tileSeg(c.tile || 'sq', 'data-ctile')}
-          <span class="muted">${catCount(c)} карт.</span></div></div>
+        <div class="row" style="gap:8px;margin-top:6px">${tileSeg(c.tile || 'sq', 'data-ctile')}</div>
+        <button class="citems" data-items="${c.id}" title="Какие картины в категории">
+          ${D.products.filter(p => p.category_id === c.id).slice(0, 6).map(p => `<i style="background-image:url('${esc(p.thumb_url || '')}')"></i>`).join('')}
+          <span>${catCount(c) ? `Картины: ${catCount(c)} — изменить` : 'Пусто — добавить картины'}</span></button></div>
       <div class="cact"><button class="btn sm sec" data-cover="${c.id}">Обложка</button>
         <label class="check"><input type="checkbox" data-cvis="${c.id}" ${c.is_active ? 'checked' : ''}>видна</label>
         <button class="btn danger" data-del="categories:${c.id}" data-confirm="Удалить «${esc(c.name)}»? Картины останутся без категории.">Удалить</button></div></div>`;
@@ -585,6 +589,7 @@
       if (t) { t.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === t));
         catSave(t.closest('.cat-item').dataset.id, { tile: t.dataset.ctile }); render(); }
       else if (cv) openCover(+cv.dataset.cover);
+      else if (e.target.closest('[data-items]')) openCatItems(+e.target.closest('[data-items]').dataset.items);
     };
     m.onchange = e => {
       const n = e.target.closest('[data-cname]'), v = e.target.closest('[data-cvis]');
@@ -592,6 +597,39 @@
       if (v) { v.closest('.cat2').classList.toggle('off', !v.checked); catSave(v.dataset.cvis, { is_active: v.checked }); }
     };
   };
+  // что лежит в категории: картины добавляются и убираются нажатием (картина — только в одной категории)
+  function openCatItems(id) {
+    const c = D.categories.find(x => x.id === id); if (!c) return;
+    let q = '';
+    const name = cid => (D.categories.find(x => x.id === cid) || {}).name;
+    const card = (p, inCat) => `<button class="ci ${inCat ? 'in' : ''}" data-ci="${p.id}">
+        <i style="background-image:url('${esc(p.thumb_url || '')}')"></i><b>${esc(p.title)}</b>
+        <small>${inCat ? 'убрать ✕' : p.category_id ? 'сейчас: ' + esc(name(p.category_id) || '—') : 'без категории'}</small><em>${inCat ? '✓' : '+'}</em></button>`;
+    const draw = () => {
+      const inn = D.products.filter(p => p.category_id === c.id);
+      const out = D.products.filter(p => p.category_id !== c.id && (!q || p.title.toLowerCase().includes(q)));
+      $('ciBody').innerHTML = `<h4>В категории · ${inn.length}</h4>
+        <div class="cigrid">${inn.map(p => card(p, true)).join('') || '<p class="muted">Пока пусто — нажмите на картину ниже, чтобы добавить</p>'}</div>
+        <h4 style="margin-top:18px">Остальные картины</h4>
+        <div class="cigrid">${out.map(p => card(p, false)).join('') || '<p class="muted">Ничего не найдено</p>'}</div>`;
+    };
+    openModal(`<h3 style="margin-top:0">Картины в «${esc(c.name)}»</h3>
+      <p class="muted" style="margin-top:-6px">Нажмите на картину, чтобы добавить её сюда или убрать. Картина бывает только в одной категории — из прежней она уйдёт сама.</p>
+      <input id="ciQ" placeholder="Поиск по названию" style="width:100%;margin:6px 0 4px">
+      <div id="ciBody"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="ciDone">Готово</button></div>`);
+    draw();
+    $('ciQ').oninput = e => { q = e.target.value.trim().toLowerCase(); draw(); };
+    $('ciDone').onclick = () => { closeModal(); render(); };
+    $('modalBox').onclick = async e => {
+      const b = e.target.closest('[data-ci]'); if (!b) return;
+      const p = D.products.find(x => x.id === +b.dataset.ci); if (!p) return;
+      const to = p.category_id === c.id ? null : c.id, prev = p.category_id;
+      p.category_id = to; draw();
+      try { await api('PUT', '/api/admin/products/' + p.id, { category_id: to }); toast(to ? `«${p.title}» — в «${c.name}»` : `«${p.title}» убрана из «${c.name}»`); }
+      catch (err) { p.category_id = prev; draw(); toast(err.message); }
+    };
+  }
   function openCover(id) {
     const c = D.categories.find(x => x.id === id); if (!c) return;
     const st = { cover_product_id: c.cover_product_id, cover_key: c.cover_key, cover_x: c.cover_x ?? .5, cover_y: c.cover_y ?? .5, cover_zoom: c.cover_zoom || 1, tile: c.tile || 'sq' };

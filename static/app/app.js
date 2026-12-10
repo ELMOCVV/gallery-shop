@@ -213,9 +213,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   const coverImg = info => info.cover ? `<img class="ti" src="${info.cover}" alt="" loading="lazy" style="object-position:${info.fx * 100}% ${info.fy * 100}%;transform:scale(${info.fz});transform-origin:${info.fx * 100}% ${info.fy * 100}%">` : '';
   const TILE_CLS = { sq: '', wide: 'wide', tall: 'tall', big: 'big' };
   function renderBento() {
-    // категории — это фильмы и сериалы; размер плиток и порядок задаются в админке
+    // категории — это фильмы и сериалы; размер плиток и порядок задаются в админке. «Новинок» больше нет
     const tiles = tops().filter(c => catProducts(c.id).length).map(c => ({ id: c.id }));
-    if (S.data.new.length) tiles.push({ id: 'new' });   // «Новинки» — последней, во всю ширину
     $('bento').innerHTML = tiles.map((t, i) => {
       const info = catInfo(t.id), n = catProducts(t.id).length;
       const cls = t.id === 'new' ? 'wide wall' : TILE_CLS[info.tile] || '';
