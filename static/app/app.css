@@ -76,7 +76,7 @@ body { padding-bottom: calc(96px + var(--safe-b)); }
 .search-btn svg { width: 18px; height: 18px; flex: none; }
 
 /* акция 1+1=3 */
-.deal { margin: 0 16px; height: 214px; border-radius: 28px; position: relative; overflow: hidden; isolation: isolate; cursor: pointer;
+.deal { margin: 6px 16px 0; height: 214px; border-radius: 28px; position: relative; overflow: hidden; isolation: isolate; cursor: pointer;
   background: radial-gradient(ellipse 60% 90% at 85% 45%, rgba(210,173,103,.30), transparent 70%), linear-gradient(160deg, #1d1712, #0d0b09);
   box-shadow: inset 0 0 0 1px rgba(210,173,103,.28), 0 18px 40px rgba(0,0,0,.45); }
 .deal .t { position: absolute; left: 18px; top: 16px; bottom: 16px; width: 56%; display: flex; flex-direction: column; z-index: 2; }
@@ -139,6 +139,10 @@ body { padding-bottom: calc(96px + var(--safe-b)); }
 .flip, .flip-in, .face { border-radius: inherit; }
 .face.front .tile { position: absolute; inset: 0; border-radius: 0; width: 100%; height: 100%; }
 .face.back { transform: rotateY(180deg); background: var(--bg); overflow-y: auto; overscroll-behavior: contain; padding-bottom: calc(40px + var(--safe-b)); }
+.flip.flat { perspective: none; }
+.flip.flat .flip-in { transform: none !important; transform-style: flat; }
+.flip.flat .face.front { display: none; }
+.flip.flat .face.back { transform: none; backface-visibility: visible; -webkit-backface-visibility: visible; }
 .cp-hero { height: 250px; background: #221e1a center/cover; position: relative; }
 .cp-hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(15,14,13,.15), rgba(15,14,13,.2) 50%, var(--bg)); }
 .cp-back { position: absolute; top: 14px; left: 14px; z-index: 2; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; color: #fff; border: 0;

@@ -261,7 +261,14 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     lock();
     el.animate([g0, g1], { duration: DUR, easing: EASE, fill: 'forwards' });
     el.querySelector('.flip-in').animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(90deg) scale(1.04)', offset: .5 }, { transform: 'rotateY(180deg)' }],
-      { duration: DUR, easing: EASE, fill: 'forwards' }).onfinish = () => observe(back);
+      { duration: DUR, easing: EASE, fill: 'forwards' }).onfinish = () => {
+        // после переворота — обычный плоский экран: Safari (Telegram на iPhone и Mac) «замерзает»,
+        // если прокручиваемая страница остаётся внутри 3D-слоя и поверх открывается карточка
+        Object.assign(el.style, g1);
+        el.getAnimations().forEach(a => a.cancel()); el.querySelector('.flip-in').getAnimations().forEach(a => a.cancel());
+        el.classList.add('flat');
+        observe(back);
+      };
     flip = { el, tile, g1, back };
     pushBack(closeCat);
   }
@@ -275,6 +282,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     flip.closing = true;
     popBack(closeCat);
     const { el, tile, g1 } = flip;
+    el.classList.remove('flat');   // обратно в 3D только на время переворота
     const r = tile.getBoundingClientRect();
     const g0 = { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: '30px' };
     el.getAnimations().forEach(a => a.cancel()); el.querySelector('.flip-in').getAnimations().forEach(a => a.cancel());
@@ -307,7 +315,6 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   }
   $('tabs').onclick = e => { const b = e.target.closest('.tab'); if (b) { haptic.sel(); showTab(b.dataset.tab); } };
   document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) showTab(g.dataset.go); });
-  $('homeSearch').onclick = () => { showTab('catalog'); setTimeout(() => $('searchInput').focus(), 50); };
 
   // ---------- каталог ----------
   function renderCats() {
