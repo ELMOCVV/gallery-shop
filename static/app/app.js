@@ -7,6 +7,18 @@
   const ICON_X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   const ICON_BAG = '<svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg>';
 
+  // обращения к серверу; в песочнице (claude.ai) их подменяет sandbox.js — сам код витрины тот же
+  const API = window.SANDBOX || {
+    catalog: () => fetch('/api/catalog').then(r => r.json()),
+    me: initData => fetch('/api/me', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ init_data: initData }) }).then(r => r.json()),
+    order: async body => {
+      const r = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || 'Ошибка');
+      return d;
+    },
+  };
+
   const S = { data: null, cat: null, sub: null, query: '', product: null, sel: {}, photo: null, img: null, mode: 'cart' };
   const PROMO_KEY = 'promo_hidden', CART_KEY = 'cart_v1';
 
@@ -72,8 +84,7 @@
   // ---------- загрузка ----------
   async function load() {
     $('bento').innerHTML = '<div class="skeleton"></div>'.repeat(2);
-    const r = await fetch('/api/catalog');
-    S.data = await r.json();
+    S.data = await API.catalog();
     const st = S.data.settings;
     $('shopName').textContent = st.shop_name || 'Галерея';
     $('shopTag').textContent = st.tagline || '';
@@ -91,7 +102,7 @@
   async function checkAdmin() {
     if (!tg || !tg.initData) return;
     try {
-      const r = await (await fetch('/api/me', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ init_data: tg.initData }) })).json();
+      const r = await API.me(tg.initData);
       if (r.is_admin) {
         // админка открывается здесь же, внутри Mini App; доступ сервер проверяет на каждый запрос
         $('btnAdmin').hidden = false;
@@ -361,7 +372,6 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   const sheetClosers = {};
   function openSheet(id) {
     $(id).hidden = false; $(id).scrollTop = 0;
-    if (id === 'product') $('buybar').hidden = false;
     lock();
     sheetClosers[id] = sheetClosers[id] || (() => closeSheet(id));
     pushBack(sheetClosers[id]);
@@ -369,15 +379,70 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function closeSheet(id) {
     if ($(id).hidden) return;
     $(id).hidden = true;
-    if (id === 'product') $('buybar').hidden = true;
+    if (id === 'product') { if (C.open != null) closeOpt(); if (!$('photoView').hidden) closePhotos(); }
     unlock(); popBack(sheetClosers[id]);
   }
 
-  // ---------- товар и конфигуратор ----------
+  // ---------- карточка товара: картина во весь экран, настройка из нижней панели ----------
   // mode: cart — обычная покупка; pick — выбор для акции; gift — выбор подарка (не дороже pk.cap)
+  const C = { g: null, view: { s: 1, tx: 0, ty: 0 }, open: null, K: 1, W: 0, H: 0 };
+  const kindOf = o => o.kind === 'size' ? 'size' : o.kind === 'frame' ? 'frame' : 'choice';
+  const shortName = v => { const n = (v.name || '').replace(/^Багет\s+/i, '').replace(/\s+деревянная$/i, ''); return n.charAt(0).toUpperCase() + n.slice(1); };
+
+  // холст рисуем крупнее экрана, чтобы при наезде на рамку она оставалась чёткой
+  function cfgLayout() {
+    const el = $('product'); C.W = el.clientWidth; C.H = el.clientHeight;
+    const dpr = Math.min(devicePixelRatio || 1, 3);
+    C.K = Math.max(1, Math.min(2.2, Math.sqrt(7e6 / (C.W * C.H * dpr * dpr))));
+    $('cfgZoom').style.width = C.W * C.K + 'px'; $('cfgZoom').style.height = C.H * C.K + 'px';
+  }
+  let drawToken = 0;
+  async function draw() {
+    const p = S.product, t = typeOf(p);
+    if (!S.img || !t) return;
+    const my = ++drawToken;
+    const rp = Shop.renderParams(t, p, S.sel, S.data.frames);
+    const g = await Mockup.render($('mock'), { img: S.img, ...rp, crop: { x: p.crop_x, y: p.crop_y }, fit: .9 });
+    if (my !== drawToken || !g) return;
+    C.g = { x: g.x / C.K, y: g.y / C.K, w: g.w / C.K, h: g.h / C.K, f: g.frame / C.K, wcm: g.wcm, hcm: g.hcm };
+  }
+  // камера: точка картины (fx, fy) встаёт в точку экрана (sx, sy) с масштабом s
+  function setView(s, fx, fy, sx, sy) {
+    C.view = { s, tx: sx - fx * s, ty: sy - fy * s };
+    const tf = `translate(${C.view.tx}px, ${C.view.ty}px) scale(${s / C.K})`;
+    if ($('cfgZoom').style.transform === tf) return placeRulers();
+    $('cfgOv').classList.add('moving');
+    $('cfgZoom').style.transform = tf;
+    clearTimeout(setView.t);
+    setView.t = setTimeout(() => { placeRulers(); $('cfgOv').classList.remove('moving'); }, 760);
+  }
+  const scr = (x, y) => [x * C.view.s + C.view.tx, y * C.view.s + C.view.ty];
+  function fitView(top, bottom, pad = .9) {
+    const g = C.g; if (!g) return;
+    const h = bottom - top, s = Math.min(1, h * pad / g.h, C.W * .9 / g.w);
+    setView(s, g.x + g.w / 2, g.y + g.h / 2, C.W / 2, top + h / 2);
+  }
+  const homeView = () => fitView(64, C.H - $('cfgBar').offsetHeight - 30);
+  function focusView(kind) {
+    const g = C.g; if (!g) return;
+    const top = C.H - $('optSheet').offsetHeight;
+    if (kind === 'frame' && g.f > 0) {   // наезд на правый верхний угол: видно профиль рамки и кусочек картины
+      const s = Math.min(C.K * 1.1, 2.4, Math.max(1.5, 36 / g.f));
+      return setView(s, g.x + g.w - g.f * .5, g.y + g.f * .5, C.W * .78, Math.max(110, top * .2));
+    }
+    if (kind === 'size') return fitView(70, top - 20, .72);
+    fitView(60, top - 16, .86);
+  }
+  function placeRulers() {
+    const g = C.g; if (!g) return;
+    const [x0, y0] = scr(g.x, g.y), [x1, y1] = scr(g.x + g.w, g.y + g.h);
+    $('rulH').style.transform = `translate(${x0}px, ${y1 + 22}px)`; $('rulH').style.width = (x1 - x0) + 'px'; $('rulH').querySelector('b').textContent = `${g.wcm} см`;
+    $('rulV').style.transform = `translate(${x1 + 22}px, ${y0}px)`; $('rulV').style.height = (y1 - y0) + 'px'; $('rulV').querySelector('b').textContent = `${g.hcm} см`;
+  }
+
   async function openProduct(p, mode = 'cart') {
     if (!p) return;
-    S.product = p; S.photo = null; S.mode = mode;
+    S.product = p; S.mode = mode; S.img = null; C.g = null; C.open = null;
     const t = typeOf(p);
     const init = t ? Shop.initial(t, p) : null;
     S.sel = init ? init.sel : {};
@@ -386,66 +451,108 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       if (ok.length && !(Shop.price(t, p, S.sel) <= pk.cap)) S.sel = ok[0].sel;
     }
     $('pTitle').textContent = p.title;
-    $('pType').textContent = t ? t.name + (t.description ? ' — ' + t.description : '') : '';
-    $('pDesc').textContent = p.description || '';
-    $('pBadges').innerHTML = (p.badges || []).map(b => `<span class="badge">${esc(b)}</span>`).join('');
+    $('pDesc').textContent = [t ? t.name : '', p.description || ''].filter(Boolean).join(' — ');
+    $('pDesc').classList.remove('open');
     $('buyBtn').textContent = mode === 'pick' ? 'Выбрать для акции' : mode === 'gift' ? 'Забрать в подарок' : 'В заказ';
-    renderPhotos();
-    openSheet('product');
-    setupStage();
-    S.img = await Mockup.loadImage(p.large_url || p.image_url);
-    renderOptions();
-  }
-  function renderPhotos() {
-    const p = S.product;
     const ph = p.photos || [];
-    $('photos').innerHTML = ph.length ? `<button class="mock-thumb ${S.photo == null ? 'on' : ''}" data-i="">Превью</button>` +
-      ph.map((x, i) => `<button class="${S.photo === i ? 'on' : ''}" data-i="${i}"><img src="${x.thumb || x.url}" alt=""></button>`).join('') : '';
-    $('photoView').hidden = S.photo == null;
-    $('dimLabel').style.visibility = S.photo == null ? '' : 'hidden';
-    if (S.photo != null) $('photoView').src = ph[S.photo].url;
+    $('photosBtn').hidden = !ph.length; $('photosN').textContent = ph.length ? `Фото ${ph.length}` : '';
+    $('product').classList.remove('busy', 'sizing', 'clean'); $('optSheet').classList.remove('on'); $('photoView').hidden = true;
+    $('mock').getContext('2d').clearRect(0, 0, 99999, 99999);
+    openSheet('product');
+    cfgLayout();
+    renderParams(); updatePrice();
+    $('cfgZoom').style.transition = 'none';
+    S.img = await Mockup.loadImage(p.large_url || p.image_url);
+    await draw();
+    homeView();
+    requestAnimationFrame(() => { $('cfgZoom').style.transition = ''; });
   }
-  $('photos').onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    S.photo = b.dataset.i === '' ? null : +b.dataset.i; renderPhotos();
-  };
-  function renderOptions() {
+  async function refresh() {
+    await draw();
+    renderParams(); updatePrice();
+    if (C.open) { renderOpts(); focusView(kindOf(S.product && typeOf(S.product).options.find(o => o.id === C.open) || {})); }
+    else homeView();
+  }
+  function renderParams() {
     const p = S.product, t = typeOf(p);
-    if (!t) { $('pOptions').innerHTML = ''; updatePrice(); return; }
-    const avail = Shop.availableValues(t, p);
-    const frames = S.data.frames;
-    $('pOptions').innerHTML = Shop.visible(t, p, S.sel).map(({ option, values }) => {
-      const cur = values.find(v => v.id === S.sel[option.id]);
-      let body;
-      if (option.kind === 'frame') {
-        body = `<div class="swatches">${values.map(v => {
-          const f = frames.find(x => x.id === v.frame_id) || {};
-          const bg = f.kind === 'photo' && f.texture_url ? `background:${f.color || '#222'} url('${f.texture_url}') 0% 50% / 1400% auto no-repeat`
-            : f.kind === 'texture' && f.texture_url ? `background-image:url('${f.texture_url}')` : `background:${f.color || '#333'}`;
-          return `<button class="sw ${cur && cur.id === v.id ? 'on' : ''} ${avail.has(v.id) ? '' : 'off'}" data-o="${option.id}" data-v="${v.id}" title="${esc(v.name)}"><i style="${bg}"></i></button>`;
-        }).join('')}</div>`;
-      } else {
-        body = `<div class="seg">${values.map(v => `<button class="${cur && cur.id === v.id ? 'on' : ''} ${avail.has(v.id) ? '' : 'off'}" data-o="${option.id}" data-v="${v.id}">${esc(v.name)}</button>`).join('')}</div>`;
-      }
-      const desc = cur && cur.description ? `<div class="vdesc">${esc(cur.description)}</div>` : '';
-      return `<div class="opt"><div class="opt-name">${esc(option.name)}${cur ? `<b>${esc(cur.name)}</b>` : ''}</div>${body}${desc}</div>`;
-    }).join('');
-    updatePrice();
-    draw();
+    $('params').innerHTML = t ? Shop.visible(t, p, S.sel).map(({ option: o, values }) => {
+      const cur = values.find(v => v.id === S.sel[o.id]), k = kindOf(o);
+      const label = k === 'frame' ? 'Рамка' : o.name, val = cur ? (k === 'frame' ? shortName(cur) : cur.name) : '';
+      return `<button class="prm" data-o="${o.id}"><span>${esc(label)}</span><b>${esc(val)}</b></button>`;
+    }).join('') : '';
   }
-  $('pOptions').onclick = e => {
-    const b = e.target.closest('[data-v]'); if (!b) return;
-    const o = +b.dataset.o, v = +b.dataset.v;
-    const t = typeOf(S.product);
-    const next = { ...S.sel, [o]: v };
-    if (Shop.price(t, S.product, next)) S.sel = cleanSel(t, next);
-    else {
-      const near = Shop.nearest(t, S.product, next, { [o]: v });
-      if (!near) return toast('Такой вариант недоступен');
-      S.sel = near.sel;
+  function updatePrice() {
+    const p = S.product, t = typeOf(p);
+    const price = t ? Shop.price(t, p, S.sel) : null;
+    let ok = !!price, note = '';
+    if (S.mode === 'gift' && price) {
+      ok = price <= pk.cap;
+      $('pPrice').innerHTML = ok ? `<s>${money(price)}</s>${money(0)}` : money(price);
+      if (!ok) note = `Подарок может стоить до ${money(pk.cap)} — выберите вариант поменьше`;
+    } else $('pPrice').textContent = price ? money(price) : '—';
+    $('pNote').textContent = note;
+    $('buyBtn').disabled = !ok;
+  }
+
+  // нижний лист с вариантами одной опции
+  function priceWith(o, v) { const t = typeOf(S.product); const n = Shop.nearest(t, S.product, { ...S.sel, [o.id]: v.id }, { [o.id]: v.id }); return n ? n.price : null; }
+  function swatch(o, v) {
+    if (kindOf(o) === 'frame') {
+      if (!v.frame_id) return `<div class="sw none">без рамки</div>`;
+      const f = S.data.frames.find(x => x.id === v.frame_id) || {};
+      const bg = f.kind === 'photo' && f.texture_url ? `background:#e9e4da url('${f.texture_url}') 0 0 / 420% auto no-repeat`
+        : f.kind === 'texture' && f.texture_url ? `background:url('${f.texture_url}') center/cover` : `background:${f.color || '#333'}`;
+      return `<div class="sw" style="${bg}"></div>`;
     }
+    if (kindOf(o) === 'size') {
+      const vals = o.values.filter(x => S.product.enabled_values.includes(x.id) && x.width_cm && x.height_cm);
+      const max = Math.max(...vals.map(x => Math.max(+x.width_cm, +x.height_cm))) || 1;
+      const [w, h] = S.img ? Mockup.orient(v, S.img) : [+v.width_cm, +v.height_cm], k = 64 / max;
+      return `<div class="sw"><i class="sz" style="width:${w * k}px;height:${h * k}px"></i></div>`;
+    }
+    return '';
+  }
+  function openOpt(o) {
+    if (!o) return;
+    C.open = o.id;
+    renderOpts();
+    $('product').classList.add('busy'); $('product').classList.toggle('sizing', kindOf(o) === 'size');
+    $('optSheet').classList.add('on');
+    pushBack(closeOpt);
+    haptic.tap();
+    requestAnimationFrame(() => focusView(kindOf(o)));
+  }
+  function renderOpts() {
+    const p = S.product, t = typeOf(p);
+    const vis = Shop.visible(t, p, S.sel).find(x => x.option.id === C.open);
+    if (!vis) return closeOpt();
+    const { option: o, values } = vis, cur = values.find(v => v.id === S.sel[o.id]), k = kindOf(o);
+    $('shTitle').innerHTML = `${esc(o.name)}<small>${esc(cur ? cur.name : '')}</small>`;
+    $('opts').innerHTML = values.map(v => {
+      const pr = priceWith(o, v), wide = k === 'choice';
+      const prTxt = !pr ? 'недоступно' : S.mode === 'gift' ? (pr <= pk.cap ? `<s>${money(pr)}</s>${money(0)}` : `${money(pr)} · дороже`) : money(pr);
+      return `<button class="o ${wide ? 'wide' : ''} ${cur && cur.id === v.id ? 'on' : ''}" data-v="${v.id}" ${pr ? '' : 'disabled'}>
+        ${swatch(o, v)}<b>${esc(k === 'size' ? v.name + ' см' : v.name)}</b><span>${prTxt}</span>${wide && v.description ? `<p>${esc(v.description)}</p>` : ''}</button>`;
+    }).join('');
+    const on = $('opts').querySelector('.on'), box = $('opts');
+    if (on) box.scrollLeft = Math.max(0, on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2);
+  }
+  function closeOpt() {
+    if (C.open == null) return;
+    C.open = null; popBack(closeOpt);
+    $('optSheet').classList.remove('on'); $('product').classList.remove('busy', 'sizing');
+    homeView();
+  }
+  $('optDone').onclick = closeOpt;
+  $('params').onclick = e => { const b = e.target.closest('[data-o]'); if (b) openOpt(typeOf(S.product).options.find(o => o.id === +b.dataset.o)); };
+  $('opts').onclick = async e => {
+    const b = e.target.closest('[data-v]'); if (!b || b.disabled) return;
+    const t = typeOf(S.product), o = t.options.find(x => x.id === C.open), v = +b.dataset.v;
+    const next = { ...S.sel, [o.id]: v };
+    if (Shop.price(t, S.product, next)) S.sel = cleanSel(t, next);
+    else { const n = Shop.nearest(t, S.product, next, { [o.id]: v }); if (!n) return toast('Такой вариант недоступен'); S.sel = n.sel; }
     haptic.sel();
-    renderOptions();
+    await refresh();
   };
   // убрать значения скрытых опций (например, рамку после переключения на Стандарт)
   function cleanSel(t, sel) {
@@ -453,54 +560,25 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     for (const { option } of Shop.visible(t, S.product, sel)) if (sel[option.id] != null) out[option.id] = sel[option.id];
     return out;
   }
-  function updatePrice() {
-    const p = S.product, t = typeOf(p);
-    const price = t ? Shop.price(t, p, S.sel) : null;
-    const names = t ? Shop.visible(t, p, S.sel).map(({ option, values }) => (values.find(v => v.id === S.sel[option.id]) || {}).name).filter(Boolean) : [];
-    $('pNote').textContent = names.join(' · ');
-    let ok = !!price;
-    if (S.mode === 'gift' && price) {
-      ok = price <= pk.cap;
-      $('pPrice').innerHTML = ok ? `<s>${money(price)}</s>${money(0)}` : money(price);
-      if (!ok) $('pNote').textContent = 'Дороже выбранных картин — выберите вариант поменьше';
-    } else $('pPrice').textContent = price ? money(price) : '—';
-    $('buyBtn').disabled = !ok;
-  }
-  let drawToken = 0;
-  async function draw() {
-    const p = S.product, t = typeOf(p);
-    if (!S.img || !t) return;
-    const my = ++drawToken;
-    const rp = Shop.renderParams(t, p, S.sel, S.data.frames);
-    if (my !== drawToken) return;
-    await Mockup.render($('mock'), { img: S.img, ...rp, crop: { x: p.crop_x, y: p.crop_y } });
-    if (rp.size) {
-      const [w, h] = Mockup.orient(rp.size, S.img);
-      $('dimLabel').textContent = `${w}×${h} см`;
-    } else $('dimLabel').textContent = '';
-  }
-  // липкое превью: сцена уезжает вверх до половины и прилипает, картина плавно уменьшается
-  function setupStage() {
-    const st = $('stage');
-    st.style.removeProperty('--stage-h');
-    const full = st.offsetHeight;
-    const min = Math.max(190, Math.round(full * 0.52));
-    st.style.setProperty('--stage-h', full + 'px');
-    st.style.setProperty('--collapse', (full - min) + 'px');
-    st.dataset.full = full; st.dataset.min = min;
-    onSheetScroll();
-  }
-  function onSheetScroll() {
-    const st = $('stage');
-    const full = +st.dataset.full, min = +st.dataset.min;
-    if (!full) return;
-    const off = Math.min(Math.max($('product').scrollTop, 0), full - min);
-    st.style.setProperty('--off', off + 'px');
-    st.style.setProperty('--s', ((full - off) / full).toFixed(4));
-    st.classList.toggle('collapsed', off >= full - min - 1);
-  }
-  $('product').addEventListener('scroll', () => requestAnimationFrame(onSheetScroll), { passive: true });
-  window.addEventListener('resize', () => { if (S.product && !$('product').hidden) { setupStage(); draw(); } });
+  // описание раскрывается по нажатию
+  $('pDesc').onclick = () => { $('pDesc').classList.toggle('open'); setTimeout(() => C.open == null && homeView(), 0); };
+  // чистый вид: только картина
+  $('cleanBtn').onclick = e => { e.stopPropagation(); $('product').classList.add('clean'); fitView(24, C.H - 24, .94); };
+  $('product').addEventListener('click', e => {
+    if ($('product').classList.contains('clean') && !e.target.closest('#cleanBtn')) { $('product').classList.remove('clean'); homeView(); }
+  });
+  // настоящие фото товара
+  $('photosBtn').onclick = () => {
+    $('photoStrip').innerHTML = (S.product.photos || []).map(x => `<img src="${x.url}" alt="">`).join('');
+    $('photoView').hidden = false; pushBack(closePhotos);
+  };
+  function closePhotos() { $('photoView').hidden = true; popBack(closePhotos); }
+  $('photoClose').onclick = closePhotos;
+  window.addEventListener('resize', async () => {
+    if (!S.product || $('product').hidden) return;
+    cfgLayout(); await draw();
+    C.open ? focusView(kindOf(typeOf(S.product).options.find(o => o.id === C.open))) : homeView();
+  });
   $('productClose').onclick = () => closeSheet('product');
 
   $('buyBtn').onclick = () => {
@@ -544,6 +622,10 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
         <div class="pic"><span class="ck">${n >= 0 ? n + 1 : ''}</span>${p.thumb_url ? canvasFor(p, n >= 0 ? pk.sel[n].sel : null) : ''}</div>
         <div class="t">${esc(p.title)}</div><div class="p">${price}</div></button>`;
     }).join('');
+    if (pk.step === 2 && !list.some(p => p.min_price <= pk.cap)) {
+      $('pkGrid').insertAdjacentHTML('afterbegin', `<div class="pk-note" style="grid-column:1/-1">Подарок может стоить до ${money(pk.cap)} — таких картин нет.
+        <button class="buy wide ghost" data-pkback>Заменить картину в выборе</button></div>`);
+    }
     observe($('pkGrid'));
     // ячейки внизу
     const all = pk.step === 1 ? pk.sel : pk.sel;
@@ -556,6 +638,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     else { go.disabled = true; go.textContent = 'Нажмите на картину'; }
   }
   $('pkGrid').onclick = e => {
+    if (e.target.closest('[data-pkback]')) { pk.step = 1; $('pick').scrollTop = 0; return renderPick(); }
     const c = e.target.closest('[data-pk]'); if (!c) return;
     const p = prod(c.dataset.pk);
     if (pk.step === 2) return openProduct(p, 'gift');
@@ -663,12 +746,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   async function sendOrder(btn) {
     btn.disabled = true;
     try {
-      const r = await fetch('/api/orders', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ init_data: tg ? tg.initData : '', items: cart.map(i => ({ product_id: i.product_id, selection: i.sel, promo: !!i.promo, gift: !!i.gift })) }),
-      });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.detail || 'Ошибка');
+      const d = await API.order({ init_data: tg ? tg.initData : '', items: cart.map(i => ({ product_id: i.product_id, selection: i.sel, promo: !!i.promo, gift: !!i.gift })) });
       lastOrder = d;
       $('msgPrev').textContent = d.text;
       openOrderSheet();
@@ -689,7 +767,9 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   $('sendGo').onclick = () => {
     if (!lastOrder) return;
     haptic.ok();
-    if (tg) tg.openTelegramLink(lastOrder.url); else window.open(lastOrder.url, '_blank');
+    if (tg) tg.openTelegramLink(lastOrder.url);
+    else if (window.SANDBOX) toast('В Telegram здесь откроется чат с менеджером');
+    else window.open(lastOrder.url, '_blank');
     cart = []; saveCart(); updateDot(); closeOrderSheet(); renderCart();
     toast('Заказ передан менеджеру — он ответит в Telegram');
   };

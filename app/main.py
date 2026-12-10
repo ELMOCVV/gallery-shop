@@ -40,6 +40,8 @@ def startup():
         make_bundle_promo(db)
     with SessionLocal() as db:
         hit_badges_to_pins(db)
+    with SessionLocal() as db:
+        add_no_frame(db)
 
 
 def make_bundle_promo(db: Session):
@@ -53,6 +55,28 @@ def make_bundle_promo(db: Session):
         else:
             db.add(Promo(kind="bundle3", title="1+1=3", text="Выберите две картины — третья в подарок", is_active=False))
     db.add(Setting(key="migr_bundle3", value=True))
+    db.commit()
+
+
+def add_no_frame(db: Session):
+    """Один раз: у опции-рамки, которая появляется только при другом выборе (Багет у Премиума),
+    добавляем первым вариант «Без рамки» и включаем его у товаров, где включены рамки."""
+    if db.get(Setting, "migr_no_frame"):
+        return
+    for o in db.scalars(select(Option).where(Option.kind == "frame", Option.visible_if_value_id.is_not(None))):
+        vals = db.scalars(select(OptionValue).where(OptionValue.option_id == o.id)).all()
+        if any(v.frame_id is None for v in vals):
+            continue
+        nv = OptionValue(option_id=o.id, name="Без рамки", description="Холст на подрамнике без рамки.",
+                         frame_id=None, price_delta=0, sort=min([v.sort or 0 for v in vals] + [0]) - 1)
+        db.add(nv)
+        db.flush()
+        ids = {v.id for v in vals}
+        for p in db.scalars(select(Product)):
+            ev = list(p.enabled_values or [])
+            if ids & set(ev) and nv.id not in ev:
+                p.enabled_values = ev + [nv.id]
+    db.add(Setting(key="migr_no_frame", value=True))
     db.commit()
 
 

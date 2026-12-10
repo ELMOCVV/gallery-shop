@@ -196,7 +196,8 @@
     const fcm = f ? (+f.width_cm || 0) : 0, mcm = f ? (+f.mat_cm || 0) : 0;
     const OWcm = Wcm + 2 * (fcm + mcm), OHcm = Hcm + 2 * (fcm + mcm);
     // по ширине — почти во весь экран, по высоте — с отступами под подпись размера и крестик
-    const pxPerCm = (opts.thumb ? Math.min(cw * 0.80 / OWcm, ch * 0.80 / OHcm)
+    const pxPerCm = (opts.fit ? Math.min(cw * opts.fit / OWcm, ch * opts.fit / OHcm)
+                   : opts.thumb ? Math.min(cw * 0.80 / OWcm, ch * 0.80 / OHcm)
                                 : Math.min(cw * 0.88 / OWcm, (ch - 120) / OHcm)) * dpr;   // пикселей экрана на см
 
     // всё считаем сразу в пикселях экрана — без лишних пересжатий
@@ -209,7 +210,7 @@
     const aw = Math.round(Wcm * pxPerCm), ah = Math.round(Hcm * pxPerCm);
     const OW = aw + 2 * (fw + mat), OH = ah + 2 * (fw + mat);
     const X = Math.round((canvas.width - OW) / 2);
-    const Y = Math.round(opts.thumb ? (canvas.height - OH) / 2 : (canvas.height - OH) / 2 + 14 * dpr);
+    const Y = Math.round(opts.thumb || opts.fit ? (canvas.height - OH) / 2 : (canvas.height - OH) / 2 + 14 * dpr);
 
     // мягкая тень на стене: плотная у края + широкая рассеянная
     const shadow = (color, blur, dy) => {
@@ -225,7 +226,10 @@
     if (mat > 0) { ctx.fillStyle = '#f4f2ec'; ctx.fillRect(X + fw, Y + fw, OW - 2 * fw, OH - 2 * fw); }
     const cr = cropRect(img.width, img.height, Wcm, Hcm, opts.crop);
     const st = stepDown(img, aw / cr.sw), k = st.scale;
-    ctx.drawImage(st.img, cr.sx * k, cr.sy * k, cr.sw * k, cr.sh * k, X + fw + mat, Y + fw + mat, aw, ah);
+    // в раме край картины чуть заходит под багет (как четверть в настоящей раме):
+    // так между картиной и рамой не бывает светлой щели, даже если у файла светлый край
+    const tuck = f && fw > 0 && mat === 0 ? Math.max(1, Math.round(fw * 0.12)) : 0;
+    ctx.drawImage(st.img, cr.sx * k, cr.sy * k, cr.sw * k, cr.sh * k, X + fw + mat - tuck, Y + fw + mat - tuck, aw + 2 * tuck, ah + 2 * tuck);
 
     // рамка
     if (f && fw > 0) {
@@ -234,6 +238,8 @@
       else drawSimpleFrame(ctx, OW, OH, fw, f, f.kind === 'texture' ? tex : null);
       ctx.restore();
     }
+    // где на холсте оказалась картина (в CSS-пикселях): нужно, чтобы ставить метки и наезжать камерой
+    return { x: X / dpr, y: Y / dpr, w: OW / dpr, h: OH / dpr, frame: fw / dpr, wcm: Wcm, hcm: Hcm };
   }
 
   global.Shop = Shop;
