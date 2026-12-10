@@ -1,4 +1,7 @@
 import hashlib
+import os
+import re
+import time
 from pathlib import Path
 from urllib.parse import quote
 
@@ -21,6 +24,8 @@ from .seed import seed
 app = FastAPI(title="Gallery Shop")
 STATIC = BASE_DIR / "static"
 WEBHOOK_SECRET = hashlib.sha256(("wh" + BOT_TOKEN).encode()).hexdigest()[:32]
+# версия сборки: подставляется в ссылки на app.js/app.css, чтобы Telegram не держал старые файлы
+VERSION = (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or str(int(time.time())))[:8]
 
 
 @app.on_event("startup")
@@ -134,6 +139,8 @@ async def security_headers(request: Request, call_next):
     if request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https":
         h.setdefault("Strict-Transport-Security", "max-age=31536000")
     path = request.url.path
+    if path.startswith(("/app", "/shared")):
+        h["Cache-Control"] = "no-cache"   # можно хранить, но перед показом сверяться с сервером
     if path.startswith("/api/admin") or path.startswith("/admin"):
         h["Cache-Control"] = "no-store"
         # чужой сайт не может встроить админку в свою страницу (кликджекинг); Telegram Web — может
@@ -147,6 +154,23 @@ async def security_headers(request: Request, call_next):
 @app.get("/")
 def root():
     return RedirectResponse("/app/")
+
+
+def _page(name: str) -> Response:
+    """index.html с версией в ссылках на свои файлы: после обновления телефон берёт свежие."""
+    html = (STATIC / name / "index.html").read_text(encoding="utf-8")
+    html = re.sub(r'((?:src|href)="(?:/shared/)?[\w.-]+\.(?:js|css))"', rf'\1?v={VERSION}"', html)
+    return Response(html, media_type="text/html; charset=utf-8")
+
+
+@app.get("/app/")
+def app_page():
+    return _page("app")
+
+
+@app.get("/admin/")
+def admin_page():
+    return _page("admin")
 
 
 for name in ("app", "admin", "shared"):
@@ -316,7 +340,7 @@ async def bot_webhook(secret: str, request: Request, db: Session = Depends(get_d
         await tg.call("sendMessage", chat_id=chat["id"],
                       text=f"{s.get('shop_name')}\n{s.get('tagline', '')}\n\nОткройте витрину 👇",
                       reply_markup={"inline_keyboard": [[{"text": "🖼 Открыть витрину",
-                                                          "web_app": {"url": f"{PUBLIC_URL}/app/"}}]]})
+                                                          "web_app": {"url": f"{PUBLIC_URL}/app/?v={VERSION}"}}]]})
     return {"ok": True}
 
 
@@ -566,5 +590,5 @@ async def bot_setup(admin: Admin = Depends(current_admin)):
     r1 = await tg.call("setWebhook", url=f"{PUBLIC_URL}/bot/webhook/{WEBHOOK_SECRET}", secret_token=WEBHOOK_SECRET,
                        allowed_updates=["message"], drop_pending_updates=True)
     r2 = await tg.call("setChatMenuButton",
-                       menu_button={"type": "web_app", "text": "Витрина", "web_app": {"url": f"{PUBLIC_URL}/app/"}})
+                       menu_button={"type": "web_app", "text": "Витрина", "web_app": {"url": f"{PUBLIC_URL}/app/?v={VERSION}"}})
     return {"webhook": r1, "menu_button": r2}
