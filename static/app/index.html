@@ -50,8 +50,6 @@
         <input id="searchInput" type="search" placeholder="Фильм, герой или название картины" autocomplete="off" enterkeyhint="search">
         <button id="searchClear" class="link-btn" hidden>Очистить</button>
       </div>
-      <nav class="chips" id="cats"></nav>
-      <nav class="chips sub" id="subcats"></nav>
       <div class="grid" id="grid"></div>
       <div class="empty" id="empty" hidden>Ничего не нашлось</div>
     </section>
@@ -94,14 +92,13 @@
       </div>
     </div>
     <div class="cfg-bar" id="cfgBar">
-      <h1 id="pTitle"></h1>
-      <div class="cfg-desc" id="pDesc"></div>
+      <div class="ttl"><h1 id="pTitle"></h1><div id="titleSize"></div></div>
       <div class="params" id="params"></div>
       <div class="cfg-note" id="pNote"></div>
       <div class="rw"><div class="price" id="pPrice"></div><button class="buy" id="buyBtn">В заказ</button></div>
     </div>
     <div class="cfg-sheet" id="optSheet"><div class="grab"></div>
-      <div class="sh-h"><h2 id="shTitle"></h2><button class="done" id="optDone">Готово</button></div>
+      <div class="sh-h"><h2 id="shTitle"></h2><span class="sh-size" id="shSize"></span><button class="done" id="optDone">Готово</button></div>
       <div class="opts" id="opts"></div>
     </div>
     <div class="cfg-photos" id="photoView" hidden><div class="strip" id="photoStrip"></div><button class="round" id="photoClose" aria-label="Закрыть фото"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
@@ -114,16 +111,6 @@
     <div class="tx"><small id="gK"></small><b id="gT"></b><p id="gP"></p><button id="giftGo"></button></div>
   </div>
 
-  <!-- готовое сообщение менеджеру -->
-  <div class="osheet-bg" id="osheetBg"></div>
-  <div class="osheet" id="osheet">
-    <div class="grab"></div>
-    <b>Заказ готов</b>
-    <p>Откроется чат с менеджером, сообщение уже написано — останется нажать «Отправить».</p>
-    <pre class="msg" id="msgPrev"></pre>
-    <button class="buy wide press" id="sendGo">Открыть чат с менеджером</button>
-  </div>
-
   <!-- о нас -->
   <section class="sheet about" id="about" hidden>
     <button class="close-btn" id="aboutClose" aria-label="Закрыть">✕</button>
@@ -131,7 +118,7 @@
     <h2 id="aboutTitle"></h2>
     <p id="aboutText"></p>
     <div class="links" id="aboutLinks"></div>
-    <button class="buy ghost" id="aboutManager">Написать менеджеру</button>
+    <button class="buy ghost" id="aboutManager">Связаться с менеджером</button>
   </section>
 
   <div class="toast" id="toast" hidden></div>

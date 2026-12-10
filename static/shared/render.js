@@ -196,7 +196,10 @@
     const fcm = f ? (+f.width_cm || 0) : 0, mcm = f ? (+f.mat_cm || 0) : 0;
     const OWcm = Wcm + 2 * (fcm + mcm), OHcm = Hcm + 2 * (fcm + mcm);
     // по ширине — почти во весь экран, по высоте — с отступами под подпись размера и крестик
-    const pxPerCm = (opts.fit ? Math.min(cw * opts.fit / OWcm, ch * opts.fit / OHcm)
+    // reserveCm: место под самую широкую рамку — масштаб картины не меняется при смене рамки
+    const FWcm = opts.reserveCm != null ? Wcm + 2 * Math.max(opts.reserveCm, fcm + mcm) : OWcm;
+    const FHcm = opts.reserveCm != null ? Hcm + 2 * Math.max(opts.reserveCm, fcm + mcm) : OHcm;
+    const pxPerCm = (opts.fit ? Math.min(cw * opts.fit / FWcm, ch * opts.fit / FHcm)
                    : opts.thumb ? Math.min(cw * 0.80 / OWcm, ch * 0.80 / OHcm)
                                 : Math.min(cw * 0.88 / OWcm, (ch - 120) / OHcm)) * dpr;   // пикселей экрана на см
 

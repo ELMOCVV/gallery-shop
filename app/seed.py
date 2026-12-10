@@ -30,13 +30,13 @@ def seed(db: Session):
         return
 
     # ---- рамки (тестовые, потом заменим на настоящую рамку друга) ----
-    f_black = Frame(name="Чёрная деревянная", kind="texture", texture_key=_texture("black_wood"),
+    f_black = Frame(name="Рамка чёрная", kind="texture", texture_key=_texture("black_wood"),
                     color="#161514", width_cm=2.2, glass=True, sort=1)   # при старте заменяется настоящей (main.use_real_black_frame)
     f_white = Frame(name="Белая деревянная", kind="texture", texture_key=_texture("white_wood"),
                     color="#ece9e2", width_cm=2.2, glass=True, sort=2)
-    f_gold = Frame(name="Багет золото", kind="texture", texture_key=_texture("gold"),
+    f_gold = Frame(name="Рамка золото", kind="texture", texture_key=_texture("gold"),
                    color="#b8913f", width_cm=6.0, sort=3)
-    f_oak = Frame(name="Багет дуб", kind="texture", texture_key=_texture("oak"),
+    f_oak = Frame(name="Рамка дуб", kind="texture", texture_key=_texture("oak"),
                   color="#9a6a3c", width_cm=5.0, sort=4)
     db.add_all([f_black, f_white, f_gold, f_oak])
     db.flush()
@@ -65,11 +65,11 @@ def seed(db: Session):
     cs = [val(c_size, n, i, width_cm=w, height_cm=h) for i, (n, w, h) in
           enumerate([("40×30", 40, 30), ("55×65", 65, 55), ("70×50", 70, 50), ("90×60", 90, 60)])]
     c_ver = opt(canvas, "Версия", "choice", True, 2)
-    v_std = val(c_ver, "Стандарт", 1, description="Холст натянут на деревянный подрамник, без багетной рамки. Бюджетный вариант.")
+    v_std = val(c_ver, "Стандарт", 1, description="Холст натянут на деревянный подрамник, без рамки. Бюджетный вариант.")
     v_prem = val(c_ver, "Премиум", 2, description=(
         "Печать с повышенным DPI, натуральный хлопковый холст с матовым защитным лаком "
-        "и деревянная багетная рамка на выбор."))
-    c_frame = opt(canvas, "Багет", "frame", False, 3, visible_if=v_prem.id)
+        "и деревянная рамка на выбор."))
+    c_frame = opt(canvas, "Рамка", "frame", False, 3, visible_if=v_prem.id)
     cf = [val(c_frame, f.name, i, frame_id=f.id) for i, f in enumerate([f_gold, f_oak, f_black])]
 
     # ---- Постер ----

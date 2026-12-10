@@ -16,7 +16,7 @@ from .auth import (clear_session_cookie, client_ip, current_admin, find_admin, r
                    set_session_cookie)
 from .config import BASE_DIR, BOT_TOKEN, DEV_LOGIN, MANAGER_USERNAME, PUBLIC_URL
 from .db import Base, SessionLocal, engine, get_db
-from .logic import (active_promos, categories, frames_list, get_settings, hit_ids, new_ids, order_counts,
+from .logic import (DEFAULT_SETTINGS, active_promos, categories, frames_list, get_settings, hit_ids, new_ids, order_counts,
                     product_dict, resolve_price, row, type_tree)
 from .models import Admin, Category, Frame, Option, OptionValue, Order, Product, ProductType, Promo, Setting
 from .seed import seed
@@ -42,6 +42,14 @@ def startup():
         hit_badges_to_pins(db)
     with SessionLocal() as db:
         add_no_frame(db)
+    with SessionLocal() as db:
+        frame_option_v2(db)
+    with SessionLocal() as db:
+        shop_texts_v2(db)
+    with SessionLocal() as db:
+        seed_tags(db)
+    with SessionLocal() as db:
+        rewatermark_all(db)
 
 
 def make_bundle_promo(db: Session):
@@ -80,6 +88,95 @@ def add_no_frame(db: Session):
     db.commit()
 
 
+FRAME_RENAME = {"Багет золото": "Рамка золото", "Багет дуб": "Рамка дуб", "Чёрная деревянная": "Рамка чёрная"}
+
+
+def frame_option_v2(db: Session):
+    """Один раз: «Багет» → «Рамка», варианты «Рамка золото/дуб/чёрная»; «Без рамки» убираем —
+    Премиум всегда с рамкой, которую человек выбирает сам."""
+    if db.get(Setting, "migr_frame_v2"):
+        return
+    removed = set()
+    for o in db.scalars(select(Option).where(Option.kind == "frame", Option.visible_if_value_id.is_not(None))):
+        if o.name.strip().lower() == "багет":
+            o.name = "Рамка"
+        for v in db.scalars(select(OptionValue).where(OptionValue.option_id == o.id)).all():
+            if v.frame_id is None:
+                removed.add(v.id)
+                db.delete(v)
+            else:
+                v.name = FRAME_RENAME.get(v.name, v.name)
+    for f in db.scalars(select(Frame)):
+        f.name = FRAME_RENAME.get(f.name, f.name)
+    for v in db.scalars(select(OptionValue)):
+        if v.description:
+            v.description = v.description.replace("без багетной рамки", "без рамки").replace("деревянная багетная рамка", "деревянная рамка")
+    if removed:
+        for p in db.scalars(select(Product)):
+            ev = list(p.enabled_values or [])
+            if removed & set(ev):
+                p.enabled_values = [x for x in ev if x not in removed]
+    db.add(Setting(key="migr_frame_v2", value=True))
+    db.commit()
+
+
+def shop_texts_v2(db: Session):
+    """Один раз: «О нас» без текста про печать, ссылки на настоящий канал, TikTok и отзывы."""
+    if db.get(Setting, "migr_texts_v2"):
+        return
+    for k in ("about", "links"):
+        cur = db.get(Setting, k)
+        if cur:
+            cur.value = DEFAULT_SETTINGS[k]
+        else:
+            db.add(Setting(key=k, value=DEFAULT_SETTINGS[k]))
+    db.add(Setting(key="migr_texts_v2", value=True))
+    db.commit()
+
+
+SEED_TAGS = {
+    "Sopranos №21": "Клан Сопрано, Сопрано, The Sopranos, Тони Сопрано, Tony Soprano, мафия, гангстеры",
+    "Sopranos №22": "Клан Сопрано, Сопрано, The Sopranos, Тони Сопрано, Tony Soprano, доктор Мелфи, Dr. Melfi, психотерапевт",
+    "Breaking Bad №4": "Во все тяжкие, Пуститися берега, Breaking Bad, Уолтер Уайт, Волтер Вайт, Walter White, Хайзенберг, Heisenberg",
+    "American Psycho №4": "Американский психопат, Американський психопат, American Psycho, Патрик Бейтман, Patrick Bateman, Кристиан Бейл, Christian Bale",
+    "The Wolf of Wall Street №2": "Волк с Уолл-стрит, Вовк з Волл-стріт, The Wolf of Wall Street, Джордан Белфорт, Jordan Belfort, Ди Каприо, DiCaprio, Lamborghini",
+}
+
+
+def seed_tags(db: Session):
+    """Один раз: теги для поиска у первых настоящих картин (дальше — поле «Теги» в админке)."""
+    if db.get(Setting, "migr_tags_v1"):
+        return
+    for p in db.scalars(select(Product)):
+        if not (p.tags or "").strip() and p.title in SEED_TAGS:
+            p.tags = SEED_TAGS[p.title]
+    db.add(Setting(key="migr_tags_v1", value=True))
+    db.commit()
+
+
+def rewatermark_all(db: Session):
+    """Один раз: уже загруженным картинам — большая версия и превью с водяным знаком из чистого исходника."""
+    if db.get(Setting, "migr_watermark_v1"):
+        return
+    for p in db.scalars(select(Product)):
+        if not p.image_key:
+            continue
+        try:
+            new = images.rewatermark(p.image_key)
+        except Exception as e:   # битый файл не должен ронять запуск
+            print("watermark failed", p.id, e)
+            continue
+        if not new:
+            continue
+        old = {p.large_key, p.thumb_key} - {p.image_key, None}
+        p.large_key, p.thumb_key = new["large_key"], new["thumb_key"]
+        db.commit()
+        for k in old:
+            storage.delete(k)
+    db.add(Setting(key="migr_watermark_v1", value=True))
+    db.commit()
+
+
 def hit_badges_to_pins(db: Session):
     """Один раз: ручная метка «Хит» → «закреплён в хитах» (метка теперь ставится сама по заказам)."""
     if not db.get(Setting, "migr_hit_badges"):
@@ -94,7 +191,8 @@ def hit_badges_to_pins(db: Session):
 def migrate():
     """Добавляет новые колонки в уже существующую базу (create_all этого не делает)."""
     from sqlalchemy import inspect, text
-    new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5", "hit": "VARCHAR(10) DEFAULT 'auto'"},
+    new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5", "hit": "VARCHAR(10) DEFAULT 'auto'",
+                             "tags": "TEXT DEFAULT ''"},
                 "admins": {"token_version": "INTEGER DEFAULT 0"},
                 "frames": {"slice_px": "INTEGER"},
                 "categories": {"cover_key": "VARCHAR(300)"},
@@ -227,6 +325,8 @@ def catalog(db: Session = Depends(get_db)):
     for p in products:
         d = product_dict(p, tmap)
         d.pop("hit", None)             # как отмечены хиты — дело админки
+        d.pop("image_key", None)       # ключ чистого исходника наружу не отдаём
+        d.pop("photo_keys", None)
         pub.append(d)
     return {
         "settings": settings,

@@ -41,6 +41,9 @@
     const t = $('toast'); t.textContent = msg; t.hidden = false;
     clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600);
   }
+  // нормализация для поиска: регистр, ё→е, ї/і/є → и/е, знаки препинания
+  const norm = s => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[ії]/g, 'и').replace(/є/g, 'е').replace(/ґ/g, 'г')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const money = v => `${Number(v).toLocaleString('ru-RU')} ${S.data.settings.currency || 'грн'}`;
   const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
   const typeOf = p => S.data.types.find(t => t.id === p.type_id);
@@ -124,15 +127,20 @@
     let sel = cv.dataset.sel ? JSON.parse(cv.dataset.sel) : null;
     if (!sel && t) { const init = Shop.initial(t, p); sel = init ? init.sel : null; }
     const rp = t && sel ? Shop.renderParams(t, p, sel, S.data.frames) : { base: 'canvas', size: null, frame: null };
-    await Mockup.render(cv, { img, ...rp, crop: { x: p.crop_x, y: p.crop_y }, thumb: true });
+    const fit = cv.dataset.fit ? +cv.dataset.fit : 0;
+    await Mockup.render(cv, { img, ...rp, crop: { x: p.crop_x, y: p.crop_y }, ...(fit ? { fit } : { thumb: true }) });
   }
   const canvasFor = (p, sel) => `<canvas data-pid="${p.id}"${sel ? ` data-sel='${esc(JSON.stringify(sel))}'` : ''}></canvas>`;
   const priceLine = p => p.min_price ? `<small>от</small> ${money(p.min_price)}` : '<small>Цена по запросу</small>';
   // метка «Хит» теперь ставится сама по заказам — ручную такую же не показываем
 const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
+  // карточка как плитка категории: картина во всю карточку, название и цена прямо на ней
+  // карточка: картина целиком на светлом фоне в плитке, название и цена под ней
+  const tileInner = (p, extra = '', price = null) => `<div class="pic">${extra}
+      ${badgesOf(p).length ? `<span class="badge">${badgesOf(p).map(esc).join(' · ')}</span>` : ''}${p.thumb_url ? canvasFor(p) : ''}<div class="gl"></div></div>
+      <div class="t">${esc(p.title)}</div><div class="p">${price ?? priceLine(p)}</div>`;
   const card = (p, i = 0, extra = '') => `<button class="card press" data-open="${p.id}" style="--i:${Math.min(i, 12)}">
-    <div class="pic">${extra}${badgesOf(p).length ? `<span class="badge">${badgesOf(p).map(esc).join(' · ')}</span>` : ''}${p.thumb_url ? canvasFor(p) : ''}</div>
-    <div class="t">${esc(p.title)}</div><div class="p">${priceLine(p)}</div></button>`;
+    ${tileInner(p, extra)}</button>`;
 
   // ---------- главная ----------
   function renderHome() {
@@ -182,7 +190,21 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   // категории
   const tops = () => { const cs = S.data.categories; return cs.filter(c => !c.parent_id || !cs.some(x => x.id === c.parent_id)); };
   const subsOf = id => S.data.categories.filter(c => c.parent_id === id);
+  // фильмы и сериалы: название картины до «№» — «Sopranos №21» и «Sopranos №22» это один сериал
+  const workKey = p => p.title.replace(/\s*№\s*\d+\s*$/, '').trim();
+  let worksCache = null;
+  function works() {
+    if (worksCache && worksCache.src === S.data.products) return worksCache.list;
+    const m = new Map();
+    S.data.products.forEach(p => { const k = workKey(p); if (!m.has(k)) m.set(k, []); m.get(k).push(p); });
+    const list = [...m.entries()].map(([name, items], i) => ({ id: 'w' + i, name, items }))
+      .sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
+    worksCache = { src: S.data.products, list };
+    return list;
+  }
+  const workOf = id => works().find(w => w.id === id);
   function catProducts(id) {
+    if (typeof id === 'string' && id[0] === 'w') { const w = workOf(id); return w ? w.items : []; }
     if (id === 'new') return S.data.new.map(prod).filter(Boolean);
     const ids = new Set([id, ...subsOf(id).map(c => c.id)]);
     return S.data.products.filter(p => ids.has(p.category_id));
@@ -194,6 +216,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   }
   function catInfo(id) {
     if (id === 'new') return { id: 'new', name: 'Новинки', subs: [], sub: 'Новые картины', cover: '' };
+    if (typeof id === 'string' && id[0] === 'w') { const w = workOf(id), p = w.items.find(p => p.large_url || p.image_url);
+      return { id, name: w.name, subs: [], sub: '', cover: p ? (p.large_url || p.image_url) : '' }; }
     const c = S.data.categories.find(x => x.id === +id);
     const subs = subsOf(c.id);
     return { id: c.id, name: c.name, subs, sub: subs.map(s => s.name).join(' · '), cover: catCover(c) };
@@ -215,7 +239,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       const cls = (t.big ? 'big ' : '') + (t.wide ? 'wide ' : '') + (t.id === 'new' ? 'wall' : '');
       const art = t.id === 'new' ? catProducts('new').slice(0, 2).map((p, k) => `<canvas data-pid="${p.id}" style="left:${k ? 58 : 6}%;width:${k ? 36 : 58}%"></canvas>`).join('') : '';
       return `<button class="tile ${cls}" data-cat="${t.id}" style="--d:${(i * 1.3).toFixed(1)}s;${info.cover ? `background-image:url('${info.cover}')` : ''}">${art}
-        <div class="shade"></div><div class="gl"></div><div class="cnt">${n}</div><div class="lb"><b>${esc(info.name)}</b>${info.sub ? `<span>${esc(info.sub)}</span>` : ''}</div></button>`;
+        <div class="shade"></div><div class="gl"></div><div class="cnt">${n}</div><div class="lb"><b>${esc(info.name)}</b></div></button>`;
     }).join('');
   }
 
@@ -317,23 +341,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) showTab(g.dataset.go); });
 
   // ---------- каталог ----------
-  function renderCats() {
-    const T = tops();
-    const all = [['', 'Все'], ...T.map(c => [c.id, c.name]), ...(S.data.new.length ? [['new', 'Новинки']] : [])];
-    $('cats').innerHTML = all.map(([id, n]) => `<button class="chip ${String(S.cat ?? '') === String(id) ? 'on' : ''}" data-id="${id}">${esc(n)}</button>`).join('');
-    const subs = S.cat && S.cat !== 'new' ? subsOf(S.cat) : [];
-    $('subcats').innerHTML = subs.length ? [`<button class="chip ${S.sub == null ? 'on' : ''}" data-id="">Все</button>`]
-      .concat(subs.map(c => `<button class="chip ${S.sub === c.id ? 'on' : ''}" data-id="${c.id}">${esc(c.name)}</button>`)).join('') : '';
-  }
-  $('cats').onclick = e => {
-    const b = e.target.closest('.chip'); if (!b) return;
-    S.cat = b.dataset.id === '' ? null : b.dataset.id === 'new' ? 'new' : +b.dataset.id; S.sub = null;
-    renderCats(); renderGrid(); b.scrollIntoView({ inline: 'center', behavior: 'smooth', block: 'nearest' });
-  };
-  $('subcats').onclick = e => {
-    const b = e.target.closest('.chip'); if (!b) return;
-    S.sub = b.dataset.id ? +b.dataset.id : null; renderCats(); renderGrid();
-  };
+  // фильтры-чипсы над каталогом убраны: разделы теперь в папке «Категории» первой карточкой
+  function renderCats() {}
   function inCategory(p) {
     if (S.cat === 'new') return S.data.new.includes(p.id);
     if (S.sub) return p.category_id === S.sub;
@@ -343,13 +352,95 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     return !!c && c.parent_id === S.cat;
   }
   function renderGrid() {
-    const q = S.query.trim().toLowerCase();
+    const q = norm(S.query);
     const catName = id => (S.data.categories.find(c => c.id === id) || {}).name || '';
-    const list = S.data.products.filter(p => q ? (p.title + ' ' + (p.description || '') + ' ' + catName(p.category_id)).toLowerCase().includes(q) : inCategory(p));
+    // ищем по названию, тегам (фильм/сериал/персонажи на трёх языках) и категории; все слова запроса должны найтись
+    const words = q.split(' ').filter(Boolean);
+    const list = S.data.products.filter(p => {
+      if (!words.length) return inCategory(p);
+      const hay = norm([p.title, p.tags || '', catName(p.category_id)].join(' '));
+      return words.every(w => hay.includes(w));
+    });
     $('empty').hidden = !!list.length;
-    $('grid').innerHTML = list.map((p, i) => card(p, i)).join('');
+    const showFolder = !words.length && S.cat == null && folderCats().length > 1;
+    $('grid').innerHTML = (showFolder ? folderCard() : '') + list.map((p, i) => card(p, i + (showFolder ? 1 : 0))).join('');
     observe($('grid'));
   }
+
+  // ---------- папка «Категории» в каталоге: раскрывается как папка на iPhone ----------
+  const folderCats = () => works().map(w => w.id);
+  const catIcon = id => { const c = id === 'new' || String(id)[0] === 'w' ? null : S.data.categories.find(x => x.id === +id);
+    return (c && c.cover_url) || (catProducts(id).find(p => p.thumb_url) || {}).thumb_url || ''; };
+  const miniIcons = ids => `<div class="mini">${ids.slice(0, 4).map(id => `<i style="background-image:url('${catIcon(id)}')"></i>`).join('')}</div>`;
+  function folderCard() {
+    const ids = folderCats();
+    return `<button class="card folder press" data-folder style="--i:0"><div class="pic">${miniIcons(ids)}<div class="gl"></div></div>
+      <div class="t">Категории</div><div class="p"><small>${ids.length} ${plural(ids.length, 'раздел', 'раздела', 'разделов')}</small></div></button>`;
+  }
+  let folder = null;
+  const FDUR = 460, FEASE = 'cubic-bezier(.32,.72,0,1)';
+  function openFolder(tile) {
+    if (folder) return;
+    haptic.tap();
+    const ids = folderCats(), pic = tile.querySelector('.pic'), r = pic.getBoundingClientRect();
+    const ov = document.createElement('div');
+    ov.className = 'fold-ov';
+    ov.innerHTML = `<div class="fold-bg"></div><div class="fold-t">Категории</div>
+      <div class="fold"><div class="fold-cream"></div><div class="fold-mini">${miniIcons(ids)}</div><div class="fold-in">${ids.map(id => {
+        const info = catInfo(id), n = catProducts(id).length;
+        return `<button class="fi" data-fcat="${id}"><div class="fi-ic" data-cat="${id}" style="background-image:url('${catIcon(id)}')"></div>
+          <b>${esc(info.name)}</b><small>${n} ${plural(n, 'картина', 'картины', 'картин')}</small></button>`;
+      }).join('')}</div></div>`;
+    document.body.appendChild(ov);
+    const panel = ov.querySelector('.fold'), inner = ov.querySelector('.fold-in'), mini = ov.querySelector('.fold-mini'), title = ov.querySelector('.fold-t');
+    const W = Math.min(innerWidth - 36, 380), PAD = 22;
+    inner.style.width = (W - PAD * 2) + 'px';
+    const H = Math.min(inner.offsetHeight + PAD * 2, innerHeight - 200);
+    const g0 = { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: '24px' };
+    const g1 = { left: (innerWidth - W) / 2 + 'px', top: Math.max(110, (innerHeight - H) / 2 - 10) + 'px', width: W + 'px', height: H + 'px', borderRadius: '36px' };
+    title.style.top = (parseFloat(g1.top) - 52) + 'px';
+    Object.assign(panel.style, g1);
+    mini.style.width = r.width + 'px'; mini.style.height = r.height + 'px';
+    const k = r.width / W;
+    const o = { duration: FDUR, easing: FEASE, fill: 'forwards' };
+    const anims = [
+      [panel, [g0, g1], o],
+      [ov.querySelector('.fold-bg'), [{ opacity: 0 }, { opacity: 1 }], o],
+      [title, [{ opacity: 0, transform: 'translateY(10px) scale(.96)' }, { opacity: 1, transform: 'none' }], { ...o, delay: 60 }],
+      [inner, [{ opacity: 0, transform: `translate(-50%, -50%) scale(${k})` }, { opacity: 1, transform: 'translate(-50%, -50%) scale(1)' }], o],
+      [ov.querySelector('.fold-cream'), [{ opacity: 1 }, { opacity: 0 }], { ...o, duration: FDUR * .7 }],
+      [mini, [{ opacity: 1, transform: 'translate(-50%, -50%) scale(1)' }, { opacity: 0, transform: `translate(-50%, -50%) scale(${1 / k})` }], { ...o, duration: FDUR * .6 }],
+    ];
+    anims.forEach(([el, kf, op]) => el.animate(kf, op));
+    tile.style.visibility = 'hidden';
+    lock();
+    folder = { ov, tile, anims };
+    pushBack(closeFolder);
+    ov.querySelector('.fold-bg').onclick = closeFolder;
+    title.onclick = closeFolder;
+    inner.onclick = e => { const b = e.target.closest('[data-fcat]'); if (b) { haptic.tap && haptic.tap(); openCat(b.querySelector('.fi-ic')); } };
+  }
+  function closeFolder() {
+    if (!folder || folder.closing) return;
+    folder.closing = true;
+    popBack(closeFolder);
+    const { ov, tile, anims } = folder;
+    const r = tile.querySelector('.pic').getBoundingClientRect(), panel = ov.querySelector('.fold');
+    // обратно — в то место, где плитка сейчас (если каталог прокрутили — туда же)
+    const cur = { left: panel.style.left, top: panel.style.top, width: panel.style.width, height: panel.style.height, borderRadius: '36px' };
+    const back = { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: '24px' };
+    const o = { duration: FDUR * .85, easing: FEASE, fill: 'forwards' };
+    anims.forEach(([el]) => el.getAnimations().forEach(a => a.cancel()));
+    const k = r.width / parseFloat(cur.width);
+    panel.animate([cur, back], o);
+    ov.querySelector('.fold-bg').animate([{ opacity: 1 }, { opacity: 0 }], o);
+    ov.querySelector('.fold-cream').animate([{ opacity: 0 }, { opacity: 1 }], { ...o, delay: FDUR * .25, duration: FDUR * .6 });
+    ov.querySelector('.fold-t').animate([{ opacity: 1 }, { opacity: 0 }], { ...o, duration: FDUR * .4 });
+    ov.querySelector('.fold-in').animate([{ opacity: 1, transform: 'translate(-50%, -50%) scale(1)' }, { opacity: 0, transform: `translate(-50%, -50%) scale(${k})` }], { ...o, duration: FDUR * .55 });
+    ov.querySelector('.fold-mini').animate([{ opacity: 0, transform: `translate(-50%, -50%) scale(${1 / k})` }, { opacity: 1, transform: 'translate(-50%, -50%) scale(1)' }], o)
+      .onfinish = () => { tile.style.visibility = ''; ov.remove(); unlock(); folder = null; };
+  }
+  $('grid').addEventListener('click', e => { const f = e.target.closest('[data-folder]'); if (f) openFolder(f); });
   $('searchInput').oninput = e => { S.query = e.target.value; $('searchClear').hidden = !S.query; renderGrid(); };
   $('searchClear').onclick = () => { $('searchInput').value = ''; S.query = ''; $('searchClear').hidden = true; renderGrid(); };
 
@@ -394,7 +485,38 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   // mode: cart — обычная покупка; pick — выбор для акции; gift — выбор подарка (не дороже pk.cap)
   const C = { g: null, view: { s: 1, tx: 0, ty: 0 }, open: null, K: 1, W: 0, H: 0 };
   const kindOf = o => o.kind === 'size' ? 'size' : o.kind === 'frame' ? 'frame' : 'choice';
-  const shortName = v => { const n = (v.name || '').replace(/^Багет\s+/i, '').replace(/\s+деревянная$/i, ''); return n.charAt(0).toUpperCase() + n.slice(1); };
+  const shortName = v => { const n = (v.name || '').replace(/^(Багет|Рамка)\s+/i, '').replace(/\s+деревянная$/i, ''); return n.charAt(0).toUpperCase() + n.slice(1); };
+  const SIZE_PICK = false;   // выбор размера пока выключен: размер показывается справа для информации
+  const FRAME_ADD_CM = 10;   // рамка Премиума добавляет к размеру по 10 см в ширину и высоту
+  const visOpts = () => Shop.visible(typeOf(S.product), S.product, S.sel);
+  const missingOpt = () => visOpts().find(({ option }) => S.sel[option.id] == null);
+  // цена, даже пока рамка не выбрана (рамка на цену не влияет)
+  function priceNow() {
+    const t = typeOf(S.product); if (!t) return null;
+    const sel = { ...S.sel };
+    for (const { option, values } of Shop.visible(t, S.product, sel)) if (sel[option.id] == null) sel[option.id] = values[0].id;
+    return Shop.price(t, S.product, sel);
+  }
+  function sizeInfo() {
+    const vis = visOpts(), so = vis.find(x => kindOf(x.option) === 'size');
+    if (!so) return '';
+    const v = so.values.find(x => x.id === S.sel[so.option.id]) || so.values[0];
+    let [w, h] = S.img ? Mockup.orient(v, S.img) : [+v.width_cm, +v.height_cm];
+    const fo = vis.find(x => kindOf(x.option) === 'frame' && x.option.visible_if_value_id);
+    const fv = fo && fo.values.find(x => x.id === S.sel[fo.option.id]);
+    if (fv && fv.frame_id) { w += FRAME_ADD_CM; h += FRAME_ADD_CM; }
+    return `${w}×${h} см`;
+  }
+  // место под самую широкую рамку этой картины: при смене рамки картина не меняет размер
+  function reserveCm() {
+    const p = S.product, t = typeOf(p); if (!t) return null;
+    const en = new Set(p.enabled_values || []);
+    let m = 0;
+    for (const o of t.options) if (kindOf(o) === 'frame') for (const v of o.values) if (en.has(v.id) && v.frame_id) {
+      const f = S.data.frames.find(x => x.id === v.frame_id); if (f) m = Math.max(m, (+f.width_cm || 0) + (+f.mat_cm || 0));
+    }
+    return m || null;
+  }
 
   // холст рисуем крупнее экрана, чтобы при наезде на рамку она оставалась чёткой
   function cfgLayout() {
@@ -409,9 +531,14 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if (!S.img || !t) return;
     const my = ++drawToken;
     const rp = Shop.renderParams(t, p, S.sel, S.data.frames);
-    const g = await Mockup.render($('mock'), { img: S.img, ...rp, crop: { x: p.crop_x, y: p.crop_y }, fit: .9 });
+    const res = S.mode === 'gift' ? null : reserveCm();
+    const g = await Mockup.render($('mock'), { img: S.img, ...rp, crop: { x: p.crop_x, y: p.crop_y }, fit: .9, reserveCm: res });
     if (my !== drawToken || !g) return;
-    C.g = { x: g.x / C.K, y: g.y / C.K, w: g.w / C.K, h: g.h / C.K, f: g.frame / C.K, wcm: g.wcm, hcm: g.hcm };
+    const k = C.K, f = g.frame / k;
+    const a = { x: g.x / k + f, y: g.y / k + f, w: g.w / k - 2 * f, h: g.h / k - 2 * f };   // сама картина без рамки
+    const ppc = a.w / g.wcm, rp2 = Math.max((res || 0) * ppc, f);                          // пикселей на см, место под рамку
+    // C.g — рамка «с запасом»: по ней строятся виды камеры, поэтому смена рамки не двигает камеру
+    C.g = { x: a.x - rp2, y: a.y - rp2, w: a.w + 2 * rp2, h: a.h + 2 * rp2, f, rf: rp2, a, wcm: g.wcm, hcm: g.hcm };
   }
   // камера: точка картины (fx, fy) встаёт в точку экрана (sx, sy) с масштабом s
   function setView(s, fx, fy, sx, sy) {
@@ -433,18 +560,18 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function focusView(kind) {
     const g = C.g; if (!g) return;
     const top = C.H - $('optSheet').offsetHeight;
-    if (kind === 'frame' && g.f > 0) {   // наезд на правый верхний угол: видно профиль рамки и кусочек картины
-      const s = Math.min(C.K * 1.1, 2.4, Math.max(1.5, 36 / g.f));
-      return setView(s, g.x + g.w - g.f * .5, g.y + g.f * .5, C.W * .78, Math.max(110, top * .2));
+    if (kind === 'frame' && g.rf > 0) {   // наезд на правый верхний угол: видно профиль рамки и кусочек картины
+      const s = Math.min(C.K * 1.1, 2.4, Math.max(1.5, 36 / g.rf));
+      return setView(s, g.a.x + g.a.w + g.rf * .5, g.a.y - g.rf * .5, C.W * .78, Math.max(110, top * .2));
     }
     if (kind === 'size') return fitView(70, top - 20, .72);
     fitView(60, top - 16, .86);
   }
   function placeRulers() {
-    const g = C.g; if (!g) return;
+    const g = C.g && C.g.a; if (!g) return;
     const [x0, y0] = scr(g.x, g.y), [x1, y1] = scr(g.x + g.w, g.y + g.h);
-    $('rulH').style.transform = `translate(${x0}px, ${y1 + 22}px)`; $('rulH').style.width = (x1 - x0) + 'px'; $('rulH').querySelector('b').textContent = `${g.wcm} см`;
-    $('rulV').style.transform = `translate(${x1 + 22}px, ${y0}px)`; $('rulV').style.height = (y1 - y0) + 'px'; $('rulV').querySelector('b').textContent = `${g.hcm} см`;
+    $('rulH').style.transform = `translate(${x0}px, ${y1 + 22}px)`; $('rulH').style.width = (x1 - x0) + 'px'; $('rulH').querySelector('b').textContent = `${C.g.wcm} см`;
+    $('rulV').style.transform = `translate(${x1 + 22}px, ${y0}px)`; $('rulV').style.height = (y1 - y0) + 'px'; $('rulV').querySelector('b').textContent = `${C.g.hcm} см`;
   }
 
   async function openProduct(p, mode = 'cart') {
@@ -453,13 +580,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const t = typeOf(p);
     const init = t ? Shop.initial(t, p) : null;
     S.sel = init ? init.sel : {};
-    if (mode === 'gift' && t) {   // подарок: сразу самый подходящий вариант, который укладывается в лимит
-      const ok = Shop.combos(t, p).filter(c => c.price <= pk.cap).sort((a, b) => b.price - a.price);
-      if (ok.length && !(Shop.price(t, p, S.sel) <= pk.cap)) S.sel = ok[0].sel;
-    }
+    // подарок — только Стандарт (без Премиума и рамки): берём самый дешёвый вариант, версию не даём менять
     $('pTitle').textContent = p.title;
-    $('pDesc').textContent = [t ? t.name : '', p.description || ''].filter(Boolean).join(' — ');
-    $('pDesc').classList.remove('open');
     $('buyBtn').textContent = mode === 'pick' ? 'Выбрать для акции' : mode === 'gift' ? 'Забрать в подарок' : 'В заказ';
     const ph = p.photos || [];
     $('photosBtn').hidden = !ph.length; $('photosN').textContent = ph.length ? `Фото ${ph.length}` : '';
@@ -471,6 +593,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     $('cfgZoom').style.transition = 'none';
     S.img = await Mockup.loadImage(p.large_url || p.image_url);
     await draw();
+    renderParams();   // ориентация картинки известна только после загрузки — размер пересчитываем (55×65, а не 65×55)
     homeView();
     requestAnimationFrame(() => { $('cfgZoom').style.transition = ''; });
   }
@@ -482,27 +605,41 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   }
   function renderParams() {
     const p = S.product, t = typeOf(p);
-    $('params').innerHTML = t ? Shop.visible(t, p, S.sel).map(({ option: o, values }) => {
-      const cur = values.find(v => v.id === S.sel[o.id]), k = kindOf(o);
-      const label = k === 'frame' ? 'Рамка' : o.name, val = cur ? (k === 'frame' ? shortName(cur) : cur.name) : '';
-      return `<button class="prm" data-o="${o.id}"><span>${esc(label)}</span><b>${esc(val)}</b></button>`;
-    }).join('') : '';
+    if (!t) { $('params').innerHTML = ''; return; }
+    const btns = visOpts().filter(({ option: o }) => (SIZE_PICK || kindOf(o) !== 'size') && !(S.mode === 'gift' && kindOf(o) !== 'size'))
+      .map(({ option: o, values }) => {
+        const cur = values.find(v => v.id === S.sel[o.id]), k = kindOf(o);
+        const label = k === 'frame' ? 'Рамка' : o.name, val = cur ? (k === 'frame' ? shortName(cur) : cur.name) : 'Выберите';
+        return `<button class="prm ${cur ? '' : 'need'}" data-o="${o.id}"><span>${esc(label)}</span><b>${esc(val)}</b></button>`;
+      }).join('');
+    const sz = sizeInfo(), szHtml = sz ? `<div class="szinfo"><span>Размер</span><b>${esc(sz)}</b></div>` : '';
+    // нет кнопок настроек (подарок) — размер встаёт рядом с названием, без пустой строки
+    $('params').innerHTML = btns ? btns + szHtml : '';
+    $('titleSize').innerHTML = btns ? '' : szHtml;
   }
   function updatePrice() {
-    const p = S.product, t = typeOf(p);
-    const price = t ? Shop.price(t, p, S.sel) : null;
-    let ok = !!price, note = '';
+    const price = priceNow(), miss = missingOpt();
+    let ok = !!price && !miss, note = '';
     if (S.mode === 'gift' && price) {
-      ok = price <= pk.cap;
-      $('pPrice').innerHTML = ok ? `<s>${money(price)}</s>${money(0)}` : money(price);
-      if (!ok) note = `Подарок может стоить до ${money(pk.cap)} — выберите вариант поменьше`;
+      ok = ok && price <= pk.cap;
+      $('pPrice').innerHTML = price <= pk.cap ? `<s>${money(price)}</s>${money(0)}` : money(price);
+      if (price > pk.cap) note = `Подарок может стоить до ${money(pk.cap)}`;
     } else $('pPrice').textContent = price ? money(price) : '—';
+    if (miss && !note) note = `Выберите: ${kindOf(miss.option) === 'frame' ? 'рамку' : miss.option.name.toLowerCase()}`;
     $('pNote').textContent = note;
     $('buyBtn').disabled = !ok;
   }
 
   // нижний лист с вариантами одной опции
   function priceWith(o, v) { const t = typeOf(S.product); const n = Shop.nearest(t, S.product, { ...S.sel, [o.id]: v.id }, { [o.id]: v.id }); return n ? n.price : null; }
+  // мягкая смена картинки: старый кадр плавно растворяется поверх нового, камера не двигается
+  function snapshot() {
+    const src = $('mock'); let c = $('mockFade');
+    if (!c) { c = document.createElement('canvas'); c.id = 'mockFade'; $('cfgZoom').appendChild(c); }
+    c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0);
+    c.style.transition = 'none'; c.style.opacity = '1';
+    return () => requestAnimationFrame(() => { c.style.transition = 'opacity .45s ease'; c.style.opacity = '0'; });
+  }
   function swatch(o, v) {
     if (kindOf(o) === 'frame') {
       if (!v.frame_id) return `<div class="sw none">без рамки</div>`;
@@ -534,15 +671,17 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const vis = Shop.visible(t, p, S.sel).find(x => x.option.id === C.open);
     if (!vis) return closeOpt();
     const { option: o, values } = vis, cur = values.find(v => v.id === S.sel[o.id]), k = kindOf(o);
-    $('shTitle').innerHTML = `${esc(o.name)}<small>${esc(cur ? cur.name : '')}</small>`;
+    $('shTitle').innerHTML = `${esc(k === 'frame' ? 'Рамка' : o.name)}<small>${esc(cur ? (k === 'frame' ? shortName(cur) : cur.name) : '')}</small>`;
+    $('shSize').textContent = sizeInfo() ? 'Размер ' + sizeInfo() : '';
+    $('opts').classList.toggle('two', k === 'choice');
     $('opts').innerHTML = values.map(v => {
       const pr = priceWith(o, v), wide = k === 'choice';
-      const prTxt = !pr ? 'недоступно' : S.mode === 'gift' ? (pr <= pk.cap ? `<s>${money(pr)}</s>${money(0)}` : `${money(pr)} · дороже`) : money(pr);
+      const prTxt = !pr ? 'недоступно' : k === 'frame' ? 'включена' : S.mode === 'gift' ? (pr <= pk.cap ? `<s>${money(pr)}</s>${money(0)}` : `${money(pr)} · дороже`) : money(pr);
       return `<button class="o ${wide ? 'wide' : ''} ${cur && cur.id === v.id ? 'on' : ''}" data-v="${v.id}" ${pr ? '' : 'disabled'}>
-        ${swatch(o, v)}<b>${esc(k === 'size' ? v.name + ' см' : v.name)}</b><span>${prTxt}</span>${wide && v.description ? `<p>${esc(v.description)}</p>` : ''}</button>`;
+        ${swatch(o, v)}<b>${esc(k === 'size' ? v.name + ' см' : k === 'frame' ? shortName(v) : v.name)}</b><span>${prTxt}</span>${wide && v.description ? `<p>${esc(v.description)}</p>` : ''}</button>`;
     }).join('');
     const on = $('opts').querySelector('.on'), box = $('opts');
-    if (on) box.scrollLeft = Math.max(0, on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2);
+    if (on && k !== 'choice') box.scrollLeft = Math.max(0, on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2);
   }
   function closeOpt() {
     if (C.open == null) return;
@@ -555,11 +694,24 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   $('opts').onclick = async e => {
     const b = e.target.closest('[data-v]'); if (!b || b.disabled) return;
     const t = typeOf(S.product), o = t.options.find(x => x.id === C.open), v = +b.dataset.v;
+    if (S.sel[o.id] === v) return;
+    const before = new Set(visOpts().map(x => x.option.id));
     const next = { ...S.sel, [o.id]: v };
-    if (Shop.price(t, S.product, next)) S.sel = cleanSel(t, next);
-    else { const n = Shop.nearest(t, S.product, next, { [o.id]: v }); if (!n) return toast('Такой вариант недоступен'); S.sel = n.sel; }
+    const fill = sel => { const f = { ...sel }; for (const { option, values } of Shop.visible(t, S.product, f)) if (f[option.id] == null) f[option.id] = values[0].id; return f; };
+    if (Shop.price(t, S.product, fill(next))) S.sel = cleanSel(t, next);
+    else { const n = Shop.nearest(t, S.product, next, { [o.id]: v }); if (!n) return toast('Такой вариант недоступен'); S.sel = cleanSel(t, n.sel); }
+    // опции, которые только что появились (рамка после Премиума), не выбираем за человека
+    for (const x of visOpts()) if (!before.has(x.option.id) && x.option.id !== o.id) delete S.sel[x.option.id];
     haptic.sel();
+    if (kindOf(o) === 'frame') {   // смена рамки: без наезда/отъезда, мягкое растворение
+      const fade = snapshot();
+      await draw(); renderParams(); updatePrice(); renderOpts(); fade();
+      return;
+    }
     await refresh();
+    // воронка: выбрали Премиум — сразу выбор рамки
+    const need = visOpts().find(x => !before.has(x.option.id) && kindOf(x.option) === 'frame' && S.sel[x.option.id] == null);
+    if (need) { C.open = need.option.id; renderOpts(); focusView('frame'); }
   };
   // убрать значения скрытых опций (например, рамку после переключения на Стандарт)
   function cleanSel(t, sel) {
@@ -567,8 +719,6 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     for (const { option } of Shop.visible(t, S.product, sel)) if (sel[option.id] != null) out[option.id] = sel[option.id];
     return out;
   }
-  // описание раскрывается по нажатию
-  $('pDesc').onclick = () => { $('pDesc').classList.toggle('open'); setTimeout(() => C.open == null && homeView(), 0); };
   // чистый вид: только картина
   $('cleanBtn').onclick = e => { e.stopPropagation(); $('product').classList.add('clean'); fitView(24, C.H - 24, .94); };
   $('product').addEventListener('click', e => {
@@ -590,7 +740,11 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
 
   $('buyBtn').onclick = () => {
     const item = { product_id: S.product.id, sel: { ...S.sel } };
-    if (S.mode === 'pick') { pk.sel.push(item); haptic.sel(); closeSheet('product'); return renderPick(); }
+    if (S.mode === 'pick') {
+      pk.sel.push(item); haptic.sel(); closeSheet('product'); renderPick();
+      if (pk.sel.length === 2) setTimeout(startGift, 450);   // вторая выбрана — сразу подарок, без кнопки «Подтвердить»
+      return;
+    }
     if (S.mode === 'gift') { closeSheet('product'); return finishBundle(item); }
     cart.push(item); saveCart(); updateDot(true); haptic.ok();
     closeSheet('product');
@@ -602,7 +756,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function openPick() {
     const pr = bundle(); if (!pr) return;
     if (flip) closeCat();
-    pk.step = 1; pk.sel = []; pk.cap = 0;
+    pk.step = 1; pk.sel = []; pk.cap = 0; pk.seen = false;
     $('pick').hidden = false; $('pick').scrollTop = 0;
     renderPick();
     requestAnimationFrame(() => requestAnimationFrame(() => $('pick').classList.add('on')));
@@ -626,8 +780,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       const off = pk.step === 2 && p.min_price > pk.cap;
       const price = pk.step === 2 ? (off ? '<small>Дороже выбранных</small>' : `<s>${money(p.min_price)}</s>${money(0)}`) : priceLine(p);
       return `<button class="card ${n >= 0 ? 'sel' : ''} ${off ? 'dim' : ''}" ${off ? 'disabled' : `data-pk="${p.id}"`} style="--i:${Math.min(i, 12)}">
-        <div class="pic"><span class="ck">${n >= 0 ? n + 1 : ''}</span>${p.thumb_url ? canvasFor(p, n >= 0 ? pk.sel[n].sel : null) : ''}</div>
-        <div class="t">${esc(p.title)}</div><div class="p">${price}</div></button>`;
+        ${tileInner(p, `<span class="ck">${n >= 0 ? n + 1 : ''}</span>`, price)}</button>`;
     }).join('');
     if (pk.step === 2 && !list.some(p => p.min_price <= pk.cap)) {
       $('pkGrid').insertAdjacentHTML('afterbegin', `<div class="pk-note" style="grid-column:1/-1">Подарок может стоить до ${money(pk.cap)} — таких картин нет.
@@ -635,14 +788,16 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     }
     observe($('pkGrid'));
     // ячейки внизу
-    const all = pk.step === 1 ? pk.sel : pk.sel;
+    // ячейки внизу: выбранные картины с крестиком — можно передумать и выбрать другую
     [0, 1, 2].forEach(i => {
-      const el = $('sl' + i), it = all[i], p = it && prod(it.product_id);
+      const el = $('sl' + i), it = pk.sel[i], p = it && prod(it.product_id);
       el.classList.toggle('full', !!p); el.style.backgroundImage = p ? `url('${p.thumb_url}')` : '';
+      el.classList.toggle('giftslot', i === 2);
+      el.innerHTML = p ? `<button class="sx" data-unpick="${i}" aria-label="Убрать">✕</button>` : i === 2 ? '<span>+1</span>' : '';
     });
     const go = $('pkGo');
-    if (pk.step === 1) { go.disabled = pk.sel.length < 2; go.textContent = pk.sel.length < 2 ? `Выберите ещё ${2 - pk.sel.length}` : 'Подтвердить выбор'; }
-    else { go.disabled = true; go.textContent = 'Нажмите на картину'; }
+    go.disabled = true;
+    go.textContent = pk.step === 1 ? `Выберите ещё ${2 - pk.sel.length}` : 'Выберите подарок';
   }
   $('pkGrid').onclick = e => {
     if (e.target.closest('[data-pkback]')) { pk.step = 1; $('pick').scrollTop = 0; return renderPick(); }
@@ -655,11 +810,18 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     openProduct(p, 'pick');
   };
   $('pkClose').onclick = closePick;
-  $('pkGo').onclick = () => {
+  function startGift() {
     if (pk.step !== 1 || pk.sel.length < 2) return;
     pk.cap = Math.min(...pk.sel.map(it => (itemInfo(it) || {}).price || 0));
+    if (pk.seen) { pk.step = 2; $('pick').scrollTop = 0; return renderPick(); }   // анимацию показываем один раз
+    pk.seen = true;
     playGift('invite');
-  };
+  }
+  // крестик на выбранной картине: убрать её и выбрать другую
+  document.querySelector('.pk-bar').addEventListener('click', e => {
+    const x = e.target.closest('[data-unpick]'); if (!x) return;
+    pk.sel.splice(+x.dataset.unpick, 1); pk.step = 1; haptic.sel(); renderPick();
+  });
   function finishBundle(gift) {
     cart = cart.filter(i => !i.promo);   // одна акция в заказе
     cart.push(...pk.sel.map(i => ({ ...i, promo: true })), { ...gift, promo: true, gift: true });
@@ -696,10 +858,15 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       const p = prod(item.product_id), t = typeOf(p);
       g.dataset.mode = 'reveal';
       g.className = 'gift-ov on vis lit swap'; dust();
-      const img = await Mockup.loadImage(p.large_url || p.image_url);
-      if (img) await Mockup.render($('gArt'), { img, ...Shop.renderParams(t, p, item.sel, S.data.frames), crop: { x: p.crop_x, y: p.crop_y }, thumb: true });
+      const done = () => { giftText('ВАША КОЛЛЕКЦИЯ', `«${p.title}» — в подарок`, 'Все три картины уже в заказе', 'Перейти к заказу'); g.classList.add('reveal'); g.classList.remove('swap'); };
+      // картина могла ещё не загрузиться: ждём не дольше 2,5 с, берём миниатюру, а текст и кнопку показываем в любом случае
+      const wait = (pr, ms) => Promise.race([pr, new Promise(r => setTimeout(() => r(null), ms))]);
+      try {
+        const img = (await wait(Mockup.loadImage(p.large_url || p.image_url), 2500)) || (await wait(Mockup.loadImage(p.thumb_url), 1500));
+        if (img) await Mockup.render($('gArt'), { img, ...Shop.renderParams(t, p, item.sel, S.data.frames), crop: { x: p.crop_x, y: p.crop_y }, thumb: true });
+      } catch (e) { }
       haptic.ok();
-      setTimeout(() => { giftText('ВАША КОЛЛЕКЦИЯ', `«${p.title}» — в подарок`, 'Все три картины уже в заказе', 'Перейти к заказу'); g.classList.add('reveal'); g.classList.remove('swap'); }, 450);
+      setTimeout(done, 450);
       return;
     }
     g.dataset.mode = 'invite';
@@ -717,69 +884,69 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   document.addEventListener('click', e => { if (e.target.closest('#dealCard, [data-act="pick"]')) openPick(); });
 
   // ---------- мой заказ ----------
+  function cartTail() {
+    const pr = bundle(), rows = cart.map(it => ({ it, info: itemInfo(it) })).filter(r => r.info);
+    const full = rows.reduce((a, r) => a + r.info.price, 0), disc = rows.filter(r => r.it.gift).reduce((a, r) => a + r.info.price, 0);
+    return (pr && !cart.some(i => i.promo) ? `<button class="hint press" data-act="pick"><b>${esc(pr.title)}</b><div>${esc(pr.text || 'Выберите две картины — третья в подарок')}</div></button>` : '') +
+      `<div class="sum"><div><span>Картины, ${rows.length} шт.</span><span>${money(full)}</span></div>
+        ${disc ? `<div class="ds"><span>Акция ${esc(pr ? pr.title : '')}</span><span>−${money(disc)}</span></div>` : ''}
+        <div class="tot"><span>Итого</span><span>${money(full - disc)}</span></div></div>
+      <button class="buy wide press" id="sendOrder">Отправить заказ менеджеру</button>`;
+  }
   function renderCart() {
     const box = $('cartBox'), pr = bundle();
     if (!cart.length) {
-      box.innerHTML = `<div class="empty">${ICON_BAG}<b>Пока пусто</b>Откройте картину, выберите размер и нажмите «В заказ»</div>
+      box.innerHTML = `<div class="empty">${ICON_BAG}<b>Пока пусто</b>Откройте картину и нажмите «В заказ»</div>
         ${pr ? `<button class="hint press" data-act="pick"><b>${esc(pr.title)}</b><div>${esc(pr.text || 'Выберите две картины — третья в подарок')}</div></button>` : ''}
         <button class="buy wide ghost" data-go="catalog">Перейти в каталог</button>`;
       return;
     }
     const rows = cart.map((it, i) => ({ it, i, info: itemInfo(it) })).filter(r => r.info);
-    const full = rows.reduce((a, r) => a + r.info.price, 0), disc = rows.filter(r => r.it.gift).reduce((a, r) => a + r.info.price, 0);
-    box.innerHTML = rows.map(({ it, i, info }) => `<div class="row" style="--i:${i}">
+    box.innerHTML = `<div id="cartRows">${rows.map(({ it, i, info }) => `<div class="row" data-i="${i}" style="--i:${i}">
         <button class="th" data-open="${info.p.id}">${info.p.thumb_url ? canvasFor(info.p, it.sel) : ''}</button>
         <div class="in"><b>${esc(info.p.title)}${it.gift ? '<span class="gtag">ПОДАРОК</span>' : ''}</b><span>${esc([info.t.name, ...info.names].join(' · '))}</span></div>
         <div class="pr">${it.gift ? `<s>${money(info.price)}</s>${money(0)}` : money(info.price)}</div>
-        <button class="x" data-rm="${i}" aria-label="Убрать">${ICON_X}</button></div>`).join('') +
-      (pr && !cart.some(i => i.promo) ? `<button class="hint press" data-act="pick"><b>${esc(pr.title)}</b><div>${esc(pr.text || 'Выберите две картины — третья в подарок')}</div></button>` : '') +
-      `<div class="sum"><div><span>Картины, ${rows.length} шт.</span><span>${money(full)}</span></div>
-        ${disc ? `<div class="ds"><span>Акция ${esc(pr ? pr.title : '')}</span><span>−${money(disc)}</span></div>` : ''}
-        <div class="tot"><span>Итого</span><span>${money(full - disc)}</span></div></div>
-      <button class="buy wide press" id="sendOrder">Отправить заказ менеджеру</button>`;
+        <button class="x" data-rm aria-label="Убрать">${ICON_X}</button></div>`).join('')}</div><div id="cartTail">${cartTail()}</div>`;
     observe(box);
   }
   $('cartBox').addEventListener('click', async e => {
     const rm = e.target.closest('[data-rm]');
     if (rm) {
-      const it = cart[+rm.dataset.rm];
-      if (it && it.promo) { cart = cart.filter(i => !i.promo); toast('Акция убрана из заказа'); }
-      else cart.splice(+rm.dataset.rm, 1);
-      saveCart(); updateDot(); return renderCart();
+      const idx = +rm.closest('.row').dataset.i, it = cart[idx];
+      if (!it) return;
+      // строка (или вся акция) плавно схлопывается, остальные подъезжают — без перерисовки всего списка
+      const gone = it.promo ? cart.map((c, i) => c.promo ? i : -1).filter(i => i >= 0) : [idx];
+      const rows = gone.map(i => $('cartBox').querySelector(`.row[data-i="${i}"]`)).filter(Boolean);
+      await Promise.all(rows.map(r => r.animate([
+        { opacity: 1, height: r.offsetHeight + 'px', paddingTop: '10px', paddingBottom: '10px' },
+        { opacity: 0, height: '0px', paddingTop: '0px', paddingBottom: '0px' }],
+        { duration: 320, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' }).finished));
+      rows.forEach(r => r.remove());
+      cart = cart.filter((_, i) => !gone.includes(i));
+      if (it.promo) toast('Акция убрана из заказа');
+      saveCart(); updateDot();
+      if (!cart.length) return renderCart();
+      // остальные строки остаются как есть (без перерисовки картинок), только пересчитываем номера и итог
+      [...$('cartRows').children].forEach((r, n) => { r.dataset.i = n; });
+      $('cartTail').innerHTML = cartTail();
+      return;
     }
     if (e.target.closest('#sendOrder')) sendOrder(e.target.closest('#sendOrder'));
   });
-  let lastOrder = null;
   async function sendOrder(btn) {
     btn.disabled = true;
     try {
       const d = await API.order({ init_data: tg ? tg.initData : '', items: cart.map(i => ({ product_id: i.product_id, selection: i.sel, promo: !!i.promo, gift: !!i.gift })) });
-      lastOrder = d;
-      $('msgPrev').textContent = d.text;
-      openOrderSheet();
+      haptic.ok();
+      // сразу в чат с менеджером: сообщение с заказом уже написано
+      if (tg) tg.openTelegramLink(d.url);
+      else if (window.SANDBOX) toast('В Telegram сейчас откроется чат с менеджером с готовым заказом');
+      else window.open(d.url, '_blank');
+      cart = []; saveCart(); updateDot(); renderCart();
     } catch (err) {
       toast(err.message || 'Не получилось оформить заказ');
     } finally { btn.disabled = false; }
   }
-  function openOrderSheet() {
-    $('osheetBg').style.display = 'block'; lock(); pushBack(closeOrderSheet);
-    requestAnimationFrame(() => { $('osheetBg').classList.add('on'); $('osheet').classList.add('on'); });
-  }
-  function closeOrderSheet() {
-    if (!$('osheet').classList.contains('on')) return;
-    $('osheetBg').classList.remove('on'); $('osheet').classList.remove('on'); unlock(); popBack(closeOrderSheet);
-    setTimeout(() => $('osheetBg').style.display = 'none', 300);
-  }
-  $('osheetBg').onclick = closeOrderSheet;
-  $('sendGo').onclick = () => {
-    if (!lastOrder) return;
-    haptic.ok();
-    if (tg) tg.openTelegramLink(lastOrder.url);
-    else if (window.SANDBOX) toast('В Telegram здесь откроется чат с менеджером');
-    else window.open(lastOrder.url, '_blank');
-    cart = []; saveCart(); updateDot(); closeOrderSheet(); renderCart();
-    toast('Заказ передан менеджеру — он ответит в Telegram');
-  };
 
   // затемнение под шапкой — только когда страница прокручена
   const onPageScroll = () => document.querySelector('.top').classList.toggle('scrolled', window.scrollY > 8);

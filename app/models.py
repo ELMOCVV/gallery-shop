@@ -89,6 +89,7 @@ class Product(Base):
     enabled_values: Mapped[list] = mapped_column(JSON, default=list)  # id значений, отмеченных галочками
     prices: Mapped[dict] = mapped_column(JSON, default=dict)          # {"12-34": 1500}
     badges: Mapped[list] = mapped_column(JSON, default=list)          # ["Хит", "Новинка"]
+    tags: Mapped[str] = mapped_column(Text, default="")              # для поиска: фильм, сериал, герои на рус/укр/англ
     hit: Mapped[str] = mapped_column(String(10), default="auto")      # auto — по заказам | pin — всегда в хитах | hide — никогда
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     sort: Mapped[int] = mapped_column(Integer, default=0)

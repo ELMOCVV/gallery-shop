@@ -290,7 +290,7 @@
 
   async function editProduct(p) {
     E = p ? JSON.parse(JSON.stringify(p)) : {
-      id: null, title: '', description: '', type_id: (D.types[0] || {}).id || null, category_id: null,
+      id: null, title: '', description: '', tags: '', type_id: (D.types[0] || {}).id || null, category_id: null,
       badges: [], is_active: true, sort: 0, enabled_values: [], prices: {}, photo_keys: [],
       image_key: null, large_key: null, thumb_key: null, image_w: 0, image_h: 0, large_url: null, crop_x: 0.5, crop_y: 0.5,
     };
@@ -331,6 +331,8 @@
             </div>
             ${E.id ? `<p class="muted" style="margin:6px 0 0">Заказов за ${D.settings.hits_days || 30} дн.: <b>${(D.hit_stats || {})[E.id] || 0}</b> — видно только в админке.</p>` : ''}
             <label class="f" style="margin-top:10px">Описание<textarea id="peDesc" placeholder="Метод нанесения, материалы…">${esc(E.description)}</textarea></label>
+            <label class="f" style="margin-top:10px">Теги для поиска <span class="muted">— фильм/сериал, герои, актёры по-русски, по-украински и по-английски, через запятую</span>
+              <textarea id="peTags" rows="2" placeholder="Во все тяжкие, Пуститися берега, Breaking Bad, Уолтер Уайт, Heisenberg">${esc(E.tags || '')}</textarea></label>
             <div class="row" style="margin-top:10px">
               ${BADGES.map(b => `<label class="check"><input type="checkbox" class="peBadge" value="${b}" ${E.badges.includes(b) ? 'checked' : ''}>${b}</label>`).join('')}
               <input id="peBadgeCustom" placeholder="своя метка" style="width:130px" value="${esc(E.badges.filter(b => !BADGES.includes(b)).join(', '))}">
@@ -507,7 +509,7 @@
     if (!E.image_key && !await ask('Картинка не загружена. Сохранить без неё?')) return;
     if (!Object.keys(prices).length && !await ask('Не указана ни одна цена — товар нельзя будет заказать. Сохранить?')) return;
     const body = {
-      title, description: $('peDesc').value, type_id: E.type_id, category_id: $('peCat').value ? +$('peCat').value : null,
+      title, description: $('peDesc').value, tags: $('peTags').value.trim(), type_id: E.type_id, category_id: $('peCat').value ? +$('peCat').value : null,
       is_active: $('peActive').checked, hit: $('peHit').value,
       badges: [...[...document.querySelectorAll('.peBadge:checked')].map(c => c.value), ...custom],
       enabled_values: E.enabled_values, prices, photo_keys: E.photo_keys,

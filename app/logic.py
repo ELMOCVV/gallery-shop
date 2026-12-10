@@ -11,11 +11,11 @@ DEFAULT_SETTINGS = {
     "shop_name": "Woopikse Gallery",
     "tagline": "",
     "manager": "",  # пусто = берём MANAGER_USERNAME из переменных
-    "about": "Печатаем на холсте и бумаге, натягиваем на подрамник, оформляем в рамки. Доставка по Украине.",
+    "about": "",
     "links": [
-        {"title": "Telegram-канал", "url": "https://t.me/woopikse"},
-        {"title": "TikTok", "url": "https://tiktok.com/"},
-        {"title": "Отзывы", "url": "https://t.me/"},
+        {"title": "Telegram channel", "url": "https://t.me/woopiksegallery"},
+        {"title": "TikTok", "url": "https://www.tiktok.com/@woopiksegallery"},
+        {"title": "Отзывы", "url": "https://t.me/woopiksegallery/29"},
     ],
     "currency": "грн",
     "avatar": "",  # ключ в хранилище; пусто = логотип по умолчанию static/app/avatar.jpg
@@ -72,7 +72,8 @@ def product_dict(p: Product, types_by_id: dict) -> dict:
     d = row(p)
     d.pop("created_at", None)
     d["created_at"] = p.created_at.isoformat() if p.created_at else None
-    d["image_url"] = media_url(p.image_key)
+    # чистый исходник наружу не отдаём: «картинка» витрины — большая версия с водяным знаком
+    d["image_url"] = media_url(p.large_key or p.image_key)
     d["large_url"] = media_url(p.large_key)
     d["thumb_url"] = media_url(p.thumb_key)
     d["photos"] = [{"url": media_url(x.get("key")), "thumb": media_url(x.get("thumb"))} for x in (p.photos or [])]

@@ -3,6 +3,7 @@ import io
 import uuid
 
 import numpy as np
+from PIL import ImageDraw, ImageFont
 from PIL import Image, ImageOps
 
 from . import storage
@@ -35,7 +36,8 @@ def _resized(img: Image.Image, max_side: int) -> Image.Image:
 
 
 def process_artwork(data: bytes, folder: str = "products") -> dict:
-    """Картина: сохраняем исходник (до 3000px), большую версию для конфигуратора и превью для сетки."""
+    """Картина: сохраняем исходник (до 3000px), большую версию для конфигуратора и превью для сетки.
+    Большая и превью — с водяным знаком."""
     img = Image.open(io.BytesIO(data))
     img = ImageOps.exif_transpose(img)
     rgb = _to_rgb(img)
@@ -43,8 +45,9 @@ def process_artwork(data: bytes, folder: str = "products") -> dict:
     orig = _resized(rgb, MAX_ORIG)
     return {
         "image_key": storage.put(f"{base}/orig.jpg", _jpeg(orig, 92)),
-        "large_key": storage.put(f"{base}/large.jpg", _jpeg(_resized(rgb, LARGE))),
-        "thumb_key": storage.put(f"{base}/thumb.jpg", _jpeg(_resized(rgb, THUMB), 82)),
+        # исходник остаётся чистым и никому не отдаётся; на витрину — только с водяным знаком
+        "large_key": storage.put(f"{base}/large.jpg", _jpeg(watermark(_resized(rgb, LARGE)))),
+        "thumb_key": storage.put(f"{base}/thumb.jpg", _jpeg(watermark(_resized(rgb, THUMB)), 82)),
         "image_w": orig.width,
         "image_h": orig.height,
     }
@@ -184,3 +187,41 @@ def make_demo_art(seed: int, w: int, h: int) -> bytes:
     buf = io.BytesIO()
     Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB").save(buf, "PNG")
     return buf.getvalue()
+
+
+def watermark(img: Image.Image, text: str = "WOOPIKSE GALLERY") -> Image.Image:
+    """Едва заметный водяной знак наискосок по всей картине: смотреть не мешает,
+    но скачанная картинка остаётся подписанной. Шрифт встроен в Pillow — работает на любом сервере."""
+    img = img.convert("RGB")
+    W, H = img.size
+    size = max(12, int(min(W, H) * 0.042))
+    font = ImageFont.load_default(size)
+    D = int((W ** 2 + H ** 2) ** 0.5) + size * 4
+    layer = Image.new("RGBA", (D, D), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(layer)
+    tw = dr.textlength(text, font=font)
+    step_x, step_y = int(tw + size * 3), int(size * 5.2)
+    for row, y in enumerate(range(0, D, step_y)):
+        off = (row % 2) * step_x // 2
+        for x in range(-step_x, D, step_x):
+            dr.text((x + off, y), text, font=font, fill=(255, 255, 255, 52),
+                    stroke_width=max(1, size // 16), stroke_fill=(0, 0, 0, 26))
+    layer = layer.rotate(28, resample=Image.BICUBIC)
+    l, t = (D - W) // 2, (D - H) // 2
+    layer = layer.crop((l, t, l + W, t + H))
+    out = img.convert("RGBA")
+    out.alpha_composite(layer)
+    return out.convert("RGB")
+
+
+def rewatermark(orig_key: str, folder: str = "products") -> dict | None:
+    """Новые большая версия и превью с водяным знаком из чистого исходника (для уже загруженных картин)."""
+    got = storage.get(orig_key)
+    if not got:
+        return None
+    rgb = _to_rgb(ImageOps.exif_transpose(Image.open(io.BytesIO(got[0]))))
+    base = f"{folder}/{uuid.uuid4().hex}"
+    return {
+        "large_key": storage.put(f"{base}/large.jpg", _jpeg(watermark(_resized(rgb, LARGE)))),
+        "thumb_key": storage.put(f"{base}/thumb.jpg", _jpeg(watermark(_resized(rgb, THUMB)), 82)),
+    }
