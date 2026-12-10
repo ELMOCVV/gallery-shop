@@ -276,3 +276,10 @@ tr.dragging td { background: #fff8ea; }
 .ptile.ghost { background: transparent; box-shadow: none; border: 2px dashed rgba(255,255,255,.28); }
 .ptile.ghost .plb b { color: rgba(255,255,255,.75); text-shadow: none; }
 .ptile.ghost .plb span { display: block; font-size: 11px; color: rgba(255,255,255,.5); margin-top: 4px; }
+
+/* панель «Сохранить изменения» в категориях */
+.savebar { position: sticky; bottom: 0; z-index: 20; display: none; align-items: center; gap: 10px; margin: 18px -8px 0; padding: 12px 14px;
+  background: #1d1b18; color: #f3ede2; border-radius: 14px; box-shadow: 0 -6px 24px rgba(0,0,0,.18); }
+.savebar.on { display: flex; }
+.savebar span { flex: 1; font-size: 13px; }
+.savebar .btn.sec { background: #3a352f; color: #f3ede2; }

@@ -183,6 +183,7 @@
       const order = ids(container);
       [...container.children].filter(x => x.dataset.id).forEach((x, i) => { const g = itemGrip(x); if (g) g.querySelector('b').textContent = i + 1; });
       if (order.join() === before) return;
+      if (container.dataset.local) { container.dispatchEvent(new CustomEvent('localorder', { detail: order })); return; }
       try {
         await api('POST', '/api/admin-reorder/' + container.dataset.sortable, { ids: order });
         D = await api('GET', '/api/admin/data');   // данные обновили, экран не перерисовываем — несохранённые правки целы
@@ -195,8 +196,12 @@
   }
 
   // ---------------- навигация ----------------
-  $('nav').onclick = e => {
+  $('nav').onclick = async e => {
     const a = e.target.closest('a'); if (!a) return;
+    if (section === 'categories' && a.dataset.sec !== 'categories' && catDirty()) {
+      if (!await ask('В категориях есть несохранённые изменения. Уйти без сохранения?', { ok: 'Уйти', danger: true })) return;
+      CP = { cat: {}, moves: {}, order: null };
+    }
     section = a.dataset.sec;
     document.querySelectorAll('#nav a').forEach(x => x.classList.toggle('on', x === a));
     render();
@@ -245,6 +250,8 @@
       toast(inp.dataset.upload === 'avatar' ? 'Загружено — нажмите «Сохранить настройки»' : 'Загружено — не забудьте сохранить');
     } catch (err) { fail(err); }
   });
+
+  window.addEventListener('beforeunload', e => { if (typeof catDirty === 'function' && catDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
   // =====================================================================
   // ТОВАРЫ
@@ -530,10 +537,26 @@
   // Категория — это фильм или сериал. Справа — живое превью раскладки плиток, как на главной.
   const TILES = [['sq', 'Квадрат'], ['wide', 'Широкая'], ['tall', 'Высокая'], ['big', 'Большая']];
   const TILE_PX = { sq: [166, 156], wide: [344, 156], tall: [166, 324], big: [344, 324] };
-  const catCount = c => D.products.filter(p => p.category_id === c.id).length;
+  // ЧЕРНОВИК категорий: правки копятся тут и видны в превью; в бот уходят только по «Сохранить изменения»
+  let CP = { cat: {}, moves: {}, order: null };
+  const catDirty = () => !!(Object.keys(CP.cat).length || Object.keys(CP.moves).length || CP.order);
+  const pcat = p => (p.id in CP.moves ? CP.moves[p.id] : p.category_id);
+  const catsV = () => {
+    const list = D.categories.map(c => ({ ...c, ...(CP.cat[c.id] || {}) }));
+    if (CP.order) list.sort((a, b) => { const i = CP.order.indexOf(a.id), j = CP.order.indexOf(b.id); return (i < 0 ? 1e9 : i) - (j < 0 ? 1e9 : j); });
+    return list;
+  };
+  const catV = id => catsV().find(x => x.id === +id);
+  function updateCatBar() {
+    const bar = $('catBar'); if (!bar) return;
+    const n = Object.keys(CP.cat).length + Object.keys(CP.moves).length + (CP.order ? 1 : 0);
+    bar.classList.toggle('on', catDirty());
+    bar.querySelector('span').textContent = n ? `Несохранённых изменений: ${n}. В боте пока всё по-старому.` : '';
+  }
+  const catCount = c => D.products.filter(p => pcat(p) === c.id).length;
   const catCoverSrc = c => {
     if (c.cover_key) return '/media/' + c.cover_key;
-    const p = D.products.find(p => p.id === c.cover_product_id) || D.products.find(p => p.category_id === c.id && p.large_url);
+    const p = D.products.find(p => p.id === c.cover_product_id) || D.products.find(p => pcat(p) === c.id && p.large_url);
     return p ? p.large_url : '';
   };
   const coverStyle = c => { const x = (c.cover_x ?? .5) * 100, y = (c.cover_y ?? .5) * 100;
@@ -544,7 +567,7 @@
   const tileSeg = (cur, attr) => `<div class="seg">${TILES.map(([k, n]) => `<button class="${k === cur ? 'on' : ''}" ${attr}="${k}" title="${n}"><i class="sh ${k}"></i>${n}</button>`).join('')}</div>`;
   function catPreview() {
     // пустые категории покажем призраком — видно, куда встанут, но на главной их нет, пока не добавлены картины
-    const list = D.categories.filter(c => !c.parent_id && c.is_active);
+    const list = catsV().filter(c => !c.parent_id && c.is_active);
     const empty = list.filter(c => !catCount(c)).length;
     return `<div class="phone"><div class="ph-h">Категории</div><div class="pbento">${list.map(c => catCount(c) ? ptile(c)
       : `<div class="ptile ${c.tile || 'sq'} ghost"><div class="plb"><b>${esc(c.name)}</b><span>пусто — на главной не видно</span></div></div>`).join('')}</div></div>
@@ -552,14 +575,14 @@
   }
   const drawCatPreview = () => { const el = $('catPrev'); if (el) el.innerHTML = catPreview(); };
   SECTIONS.categories = () => {
-    const tops = D.categories.filter(c => !c.parent_id);
+    const tops = catsV().filter(c => !c.parent_id);
     const rowH = (c, i) => `<div class="cat2 ${c.is_active ? '' : 'off'}" data-row>
       ${grip(i + 1)}
       <button class="cthumb" data-cover="${c.id}" title="Обложка плитки">${ptile(c)}</button>
       <div class="cmain"><input data-f="name" data-cname="${c.id}" value="${esc(c.name)}">
         <div class="row" style="gap:8px;margin-top:6px">${tileSeg(c.tile || 'sq', 'data-ctile')}</div>
         <button class="citems" data-items="${c.id}" title="Какие картины в категории">
-          ${D.products.filter(p => p.category_id === c.id).slice(0, 6).map(p => `<i style="background-image:url('${esc(p.thumb_url || '')}')"></i>`).join('')}
+          ${D.products.filter(p => pcat(p) === c.id).slice(0, 6).map(p => `<i style="background-image:url('${esc(p.thumb_url || '')}')"></i>`).join('')}
           <span>${catCount(c) ? `Картины: ${catCount(c)} — изменить` : 'Пусто — добавить картины'}</span></button></div>
       <div class="cact"><button class="btn sm sec" data-cover="${c.id}">Обложка</button>
         <label class="check"><input type="checkbox" data-cvis="${c.id}" ${c.is_active ? 'checked' : ''}>видна</label>
@@ -571,23 +594,37 @@
         <div class="panel" data-row><div class="row">
           <input data-f="name" placeholder="Новая категория, например: Pulp Fiction" style="flex:1;min-width:200px">
           <button class="btn" data-add="categories">Добавить</button></div></div>
-        <div class="cat-list" data-sortable="categories">
+        <div class="cat-list" data-sortable="categories" data-local="1">
         ${tops.map((t, i) => `<div class="cat-item" data-id="${t.id}">${rowH(t, i)}</div>`).join('')}</div>
-        <p class="muted">Тяните за ⠿, чтобы поменять порядок. Название сохраняется само, когда закончите ввод.</p></div>
-        <aside class="cat-prev"><h3>Так на главной</h3><div id="catPrev">${catPreview()}</div></aside></div>`;
+        <p class="muted">Тяните за ⠿, чтобы поменять порядок. Настраивайте как угодно — в бота всё уйдёт по кнопке «Сохранить изменения».</p></div>
+        <aside class="cat-prev"><h3>Так на главной</h3><div id="catPrev">${catPreview()}</div></aside></div>
+      <div class="savebar" id="catBar"><span></span><button class="btn sec" id="catUndo">Отменить</button><button class="btn" id="catCommit">Сохранить изменения</button></div>`;
   };
-  async function catSave(id, patch, msg = 'Сохранено') {
-    const c = D.categories.find(x => x.id === +id); if (!c) return;
-    const prev = { ...c }; Object.assign(c, patch); drawCatPreview();
-    try { await api('PUT', '/api/admin/categories/' + id, patch); toast(msg); }
-    catch (e) { Object.assign(c, prev); drawCatPreview(); toast(e.message); }
+  function catSave(id, patch) {
+    const base = D.categories.find(x => x.id === +id); if (!base) return;
+    const p = { ...(CP.cat[id] || {}), ...patch };
+    // правка вернула как было — убираем её из черновика
+    Object.keys(p).forEach(k => { if (JSON.stringify(p[k]) === JSON.stringify(base[k])) delete p[k]; });
+    if (Object.keys(p).length) CP.cat[id] = p; else delete CP.cat[id];
+    drawCatPreview(); updateCatBar();
+  }
+  async function catCommit() {
+    const btn = $('catCommit'); btn.disabled = true; btn.textContent = 'Сохраняю…';
+    try {
+      const alive = id => D.categories.some(c => c.id === +id);   // категорию могли удалить, пока правили
+      for (const [id, patch] of Object.entries(CP.cat)) if (alive(id)) await api('PUT', '/api/admin/categories/' + id, patch);
+      if (CP.order) await api('POST', '/api/admin-reorder/categories', { ids: CP.order.filter(id => D.categories.some(c => c.id === id)) });
+      for (const [pid, cid] of Object.entries(CP.moves)) if (cid === null || alive(cid)) await api('PUT', '/api/admin/products/' + pid, { category_id: cid });
+      CP = { cat: {}, moves: {}, order: null };
+      D = await api('GET', '/api/admin/data'); render(); toast('Сохранено — уже в боте');
+    } catch (e) { btn.disabled = false; btn.textContent = 'Сохранить изменения'; toast(e.message); }
   }
   afterRender.categories = () => {
     const m = $('main');
     m.onclick = e => {
       const t = e.target.closest('[data-ctile]'), cv = e.target.closest('[data-cover]');
       if (t) { t.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === t));
-        catSave(t.closest('.cat-item').dataset.id, { tile: t.dataset.ctile }); render(); }
+        catSave(t.closest('.cat-item').dataset.id, { tile: t.dataset.ctile }); }
       else if (cv) openCover(+cv.dataset.cover);
       else if (e.target.closest('[data-items]')) openCatItems(+e.target.closest('[data-items]').dataset.items);
     };
@@ -596,25 +633,31 @@
       if (n && n.value.trim()) catSave(n.dataset.cname, { name: n.value.trim() });
       if (v) { v.closest('.cat2').classList.toggle('off', !v.checked); catSave(v.dataset.cvis, { is_active: v.checked }); }
     };
+    const list = m.querySelector('.cat-list');
+    list.addEventListener('localorder', e => { const o = e.detail; const cur = D.categories.slice().sort((a, b) => a.sort - b.sort || a.id - b.id).map(c => c.id);
+      CP.order = o.join() === cur.filter(id => o.includes(id)).join() ? null : o; drawCatPreview(); updateCatBar(); });
+    $('catCommit').onclick = catCommit;
+    $('catUndo').onclick = async () => { if (await ask('Отменить все несохранённые изменения в категориях?')) { CP = { cat: {}, moves: {}, order: null }; render(); } };
+    updateCatBar();
   };
   // что лежит в категории: картины добавляются и убираются нажатием (картина — только в одной категории)
   function openCatItems(id) {
-    const c = D.categories.find(x => x.id === id); if (!c) return;
+    const c = catV(id); if (!c) return;
     let q = '';
-    const name = cid => (D.categories.find(x => x.id === cid) || {}).name;
+    const name = cid => (catV(cid) || {}).name;
     const card = (p, inCat) => `<button class="ci ${inCat ? 'in' : ''}" data-ci="${p.id}">
         <i style="background-image:url('${esc(p.thumb_url || '')}')"></i><b>${esc(p.title)}</b>
-        <small>${inCat ? 'убрать ✕' : p.category_id ? 'сейчас: ' + esc(name(p.category_id) || '—') : 'без категории'}</small><em>${inCat ? '✓' : '+'}</em></button>`;
+        <small>${inCat ? 'убрать ✕' : pcat(p) ? 'сейчас: ' + esc(name(pcat(p)) || '—') : 'без категории'}</small><em>${inCat ? '✓' : '+'}</em></button>`;
     const draw = () => {
-      const inn = D.products.filter(p => p.category_id === c.id);
-      const out = D.products.filter(p => p.category_id !== c.id && (!q || p.title.toLowerCase().includes(q)));
+      const inn = D.products.filter(p => pcat(p) === c.id);
+      const out = D.products.filter(p => pcat(p) !== c.id && (!q || p.title.toLowerCase().includes(q)));
       $('ciBody').innerHTML = `<h4>В категории · ${inn.length}</h4>
         <div class="cigrid">${inn.map(p => card(p, true)).join('') || '<p class="muted">Пока пусто — нажмите на картину ниже, чтобы добавить</p>'}</div>
         <h4 style="margin-top:18px">Остальные картины</h4>
         <div class="cigrid">${out.map(p => card(p, false)).join('') || '<p class="muted">Ничего не найдено</p>'}</div>`;
     };
     openModal(`<h3 style="margin-top:0">Картины в «${esc(c.name)}»</h3>
-      <p class="muted" style="margin-top:-6px">Нажмите на картину, чтобы добавить её сюда или убрать. Картина бывает только в одной категории — из прежней она уйдёт сама.</p>
+      <p class="muted" style="margin-top:-6px">Нажмите на картину, чтобы добавить её сюда или убрать. Картина бывает только в одной категории — из прежней она уйдёт сама. В бота уйдёт после «Сохранить изменения».</p>
       <input id="ciQ" placeholder="Поиск по названию" style="width:100%;margin:6px 0 4px">
       <div id="ciBody"></div>
       <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="ciDone">Готово</button></div>`);
@@ -624,18 +667,17 @@
     $('modalBox').onclick = async e => {
       const b = e.target.closest('[data-ci]'); if (!b) return;
       const p = D.products.find(x => x.id === +b.dataset.ci); if (!p) return;
-      const to = p.category_id === c.id ? null : c.id, prev = p.category_id;
-      p.category_id = to; draw();
-      try { await api('PUT', '/api/admin/products/' + p.id, { category_id: to }); toast(to ? `«${p.title}» — в «${c.name}»` : `«${p.title}» убрана из «${c.name}»`); }
-      catch (err) { p.category_id = prev; draw(); toast(err.message); }
+      const to = pcat(p) === c.id ? null : c.id;
+      if (to === p.category_id) delete CP.moves[p.id]; else CP.moves[p.id] = to;
+      draw();
     };
   }
   function openCover(id) {
-    const c = D.categories.find(x => x.id === id); if (!c) return;
+    const c = catV(id); if (!c) return;
     const st = { cover_product_id: c.cover_product_id, cover_key: c.cover_key, cover_x: c.cover_x ?? .5, cover_y: c.cover_y ?? .5, cover_zoom: c.cover_zoom || 1, tile: c.tile || 'sq' };
-    if (!st.cover_key && !st.cover_product_id) { const p = D.products.find(p => p.category_id === c.id && p.large_url); if (p) st.cover_product_id = p.id; }
+    if (!st.cover_key && !st.cover_product_id) { const p = D.products.find(p => pcat(p) === c.id && p.large_url); if (p) st.cover_product_id = p.id; }
     const view = () => ({ ...c, ...st });
-    const own = D.products.filter(p => p.category_id === c.id && p.thumb_url), other = D.products.filter(p => p.category_id !== c.id && p.thumb_url);
+    const own = D.products.filter(p => pcat(p) === c.id && p.thumb_url), other = D.products.filter(p => pcat(p) !== c.id && p.thumb_url);
     const thumbs = list => list.map(p => `<button class="cpick ${!st.cover_key && st.cover_product_id === p.id ? 'on' : ''}" data-pick="${p.id}" title="${esc(p.title)}"
       style="background-image:url('${esc(p.thumb_url)}')"></button>`).join('');
     openModal(`<h3 style="margin-top:0">Обложка «${esc(c.name)}»</h3>
@@ -650,7 +692,7 @@
         <label class="btn sm sec" style="margin-top:12px;display:inline-block">Загрузить своё фото<input type="file" accept="image/*" id="cUp" hidden></label>
       </div></div>
       <div class="row" style="justify-content:flex-end;margin-top:16px">
-        <button class="btn sec" id="cReset">Как было</button><button class="btn sec" id="cClose">Отмена</button><button class="btn" id="cSave">Сохранить</button></div>`);
+        <button class="btn sec" id="cReset">Как было</button><button class="btn sec" id="cClose">Отмена</button><button class="btn" id="cSave">Готово</button></div>`);
     const redraw = () => {
       $('cStage').innerHTML = ptile(view(), 'id="cTile"'); bindDrag();
       document.querySelectorAll('[data-pick]').forEach(b => b.classList.toggle('on', !st.cover_key && st.cover_product_id === +b.dataset.pick));
@@ -685,7 +727,7 @@
     $('cReset').onclick = () => { Object.assign(st, { cover_x: .5, cover_y: .5, cover_zoom: 1 }); $('cZoom').value = 1; redraw(); };
     $('cClose').onclick = closeModal;
     $('cSave').onclick = async () => {
-      await catSave(c.id, { ...st }, 'Обложка сохранена'); closeModal(); render();
+      catSave(c.id, { ...st }); closeModal(); render();
     };
   }
 
