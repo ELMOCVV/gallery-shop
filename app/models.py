@@ -136,3 +136,8 @@ class Order(Base):
     customer: Mapped[dict] = mapped_column(JSON, default=dict)
     text: Mapped[str] = mapped_column(Text, default="")
     price: Mapped[int] = mapped_column(Integer, default=0)
+    # draft — нажал «Отправить», но сообщение менеджеру ещё не пришло (бывает, только если подключён бизнес-режим);
+    # new → paid → ready → shipped; cancelled — отменён
+    status: Mapped[str] = mapped_column(String(12), default="new")
+    status_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")

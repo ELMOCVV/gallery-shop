@@ -22,6 +22,7 @@ DEFAULT_SETTINGS = {
     "hits_count": 6,   # сколько картин в «Хитах продаж»
     "hits_days": 30,   # за сколько последних дней считать заказы
     "new_days": 30,    # сколько дней картина считается новинкой
+    "gift_max": 1500,  # подарок по акции 1+1=3 — любая картина до этой цены
 }
 
 
@@ -108,7 +109,8 @@ def order_counts(db: Session, days: int) -> Counter:
     """Сколько раз каждая картина попадала в заказы за последние дни. Видно только в админке."""
     since = datetime.utcnow() - timedelta(days=max(1, int(days or 30)))
     cnt = Counter()
-    for o in db.scalars(select(Order).where(Order.created_at >= since)):
+    # хиты — по настоящим заказам: неотправленные и отменённые не считаем
+    for o in db.scalars(select(Order).where(Order.created_at >= since, Order.status.not_in(("draft", "cancelled")))):
         ids = {i.get("product_id") for i in (o.items or []) if isinstance(i, dict)} or {o.product_id}
         for pid in ids:
             if pid:

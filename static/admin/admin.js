@@ -698,16 +698,100 @@
   // =====================================================================
   // ЗАКАЗЫ
   // =====================================================================
-  SECTIONS.orders = () => `<div class="head"><h2>Заказы</h2></div>
-    <p class="muted" style="margin-top:-8px">Сюда попадают все нажатия «Отправить заказ менеджеру» — даже если покупатель потом не отправил сообщение. По ним считаются хиты.</p>
-    <table class="t"><tr><th>№</th><th>Когда</th><th>Покупатель</th><th>Заказ</th><th>Сумма</th></tr>
-    ${D.orders.map(o => {
-    const c = o.customer || {};
-    const who = [c.first_name, c.last_name].filter(Boolean).join(' ') || '—';
-    return `<tr><td>${o.id}</td><td>${new Date(o.created_at + 'Z').toLocaleString('ru-RU')}</td>
-        <td>${esc(who)}${c.username ? `<br><a href="https://t.me/${esc(c.username)}" target="_blank">@${esc(c.username)}</a>` : ''}</td>
-        <td class="order-text">${esc(o.text)}</td><td><b>${o.price}</b></td></tr>`;
-  }).join('') || '<tr><td colspan="5" class="muted">Заказов пока нет</td></tr>'}</table>`;
+  const COLS = [
+    { id: 'new', name: 'Новые', next: 'paid', nextName: 'Оплачен' },
+    { id: 'paid', name: 'Оплачены', next: 'ready', nextName: 'Готов к отправке' },
+    { id: 'ready', name: 'Готовы к отправке', next: 'shipped', nextName: 'Отправлен' },
+    { id: 'shipped', name: 'Отправлены' },
+  ];
+  const ST_NAME = { draft: 'Не отправлен', new: 'Новый', paid: 'Оплачен', ready: 'Готов к отправке', shipped: 'Отправлен', cancelled: 'Отменён' };
+  const ago = iso => {
+    if (!iso) return '';
+    const m = Math.round((Date.now() - new Date(iso + 'Z')) / 60000);
+    if (m < 1) return 'только что'; if (m < 60) return m + ' мин назад';
+    const h = Math.round(m / 60); if (h < 24) return h + ' ч назад';
+    return new Date(iso + 'Z').toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+  };
+  const whoOf = o => { const c = o.customer || {}; return [c.first_name, c.last_name].filter(Boolean).join(' ') || 'Покупатель'; };
+  const chatLink = o => { const c = o.customer || {}; return c.username ? `https://t.me/${c.username}` : (c.id ? `tg://user?id=${c.id}` : ''); };
+  let showArchive = '';
+  function orderCard(o) {
+    const col = COLS.find(c => c.id === o.status), c = o.customer || {};
+    const items = (o.items || []).map(i => `<li>${esc(i.title)}${i.gift ? ' <span class="pill gift">подарок</span>' : ''}</li>`).join('');
+    return `<div class="oc" draggable="${!TOUCH}" data-oid="${o.id}">
+      <div class="oc-h"><b>№${o.id}</b><span>${ago(o.created_at)}</span></div>
+      <div class="oc-who">${esc(whoOf(o))}${c.username ? ` · <a href="https://t.me/${esc(c.username)}" target="_blank">@${esc(c.username)}</a>` : ''}</div>
+      <ul class="oc-items">${items || `<li>${esc((o.text || '').split('\n')[0])}</li>`}</ul>
+      ${o.note ? `<div class="oc-note">${esc(o.note)}</div>` : ''}
+      <div class="oc-f"><b>${o.price} ${esc(D.settings.currency || 'грн')}</b>
+        <span class="row" style="gap:6px">
+          <button class="btn sm sec" data-omore="${o.id}">Открыть</button>
+          ${col && col.next ? `<button class="btn sm" data-onext="${o.id}">→ ${col.nextName}</button>` : ''}
+        </span></div></div>`;
+  }
+  SECTIONS.orders = () => {
+    const by = st => D.orders.filter(o => (o.status || 'new') === st);
+    const biz = D.business && D.business.enabled;
+    const drafts = by('draft'), canc = by('cancelled');
+    return `<div class="head"><h2>Заказы</h2></div>
+    <p class="muted" style="margin-top:-8px">${biz
+      ? '✅ Заказ появляется здесь и в боте, когда покупатель отправил сообщение менеджеру.'
+      : 'Сейчас заказ появляется сразу, как покупатель нажал «Отправить заказ менеджеру». Чтобы он приходил только после того, как сообщение отправлено, подключите бота к аккаунту менеджера: Telegram → Настройки → Telegram для бизнеса → Чат-боты (нужен Telegram Premium).'}
+      ${TOUCH ? 'Колонки листаются вбок, статус меняется кнопкой со стрелкой.' : 'Перетаскивайте карточки между колонками или жмите кнопку со стрелкой.'}</p>
+    <div class="board">${COLS.map(c => { const list = by(c.id); return `<section class="bcol" data-col="${c.id}">
+      <div class="bcol-h"><span class="sdot ${c.id}"></span>${c.name}<i>${list.length}</i></div>
+      <div class="bcol-b">${list.map(orderCard).join('') || '<div class="bempty">Пусто</div>'}</div></section>`; }).join('')}</div>
+    <div class="row" style="margin-top:14px">
+      ${canc.length ? `<button class="btn sm sec" data-arch="cancelled">Отменённые (${canc.length})</button>` : ''}
+      ${drafts.length ? `<button class="btn sm sec" data-arch="draft">Не отправлены покупателем (${drafts.length})</button>` : ''}
+    </div>
+    ${showArchive ? `<div class="board arch">${(showArchive === 'draft' ? drafts : canc).map(orderCard).join('')}</div>` : ''}`;
+  };
+  async function setStatus(id, status) {
+    const o = D.orders.find(x => x.id === +id); if (!o || o.status === status) return;
+    const prev = o.status; o.status = status; render();
+    try { await api('PUT', '/api/admin/orders/' + id, { status }); toast(`№${id}: ${ST_NAME[status]}`); }
+    catch (e) { o.status = prev; render(); toast(e.message); }
+  }
+  function openOrder(id) {
+    const o = D.orders.find(x => x.id === +id); if (!o) return;
+    const link = chatLink(o);
+    openModal(`<h3 style="margin-top:0">Заказ №${o.id}</h3>
+      <p class="muted" style="margin-top:-6px">${new Date(o.created_at + 'Z').toLocaleString('ru-RU')} · ${esc(whoOf(o))}
+        ${link ? ` · <a href="${esc(link)}" target="_blank">Написать покупателю</a>` : ''}</p>
+      <div class="order-text panel" style="margin:10px 0">${esc(o.text)}</div>
+      <label class="f">Статус<select id="oSt">${Object.entries(ST_NAME).filter(([k]) => k !== 'draft' || o.status === 'draft')
+        .map(([k, v]) => `<option value="${k}" ${k === o.status ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="f" style="margin-top:10px">Заметка (видно только в админке)<textarea id="oNote" rows="3" placeholder="Например: оплатил на карту, ТТН 2045…">${esc(o.note || '')}</textarea></label>
+      <div class="row" style="justify-content:flex-end;margin-top:14px">
+        <button class="btn sec" id="oCancel">Закрыть</button><button class="btn" id="oSave">Сохранить</button></div>`);
+    $('oCancel').onclick = closeModal;
+    $('oSave').onclick = async () => {
+      try {
+        const r = await api('PUT', '/api/admin/orders/' + o.id, { status: $('oSt').value, note: $('oNote').value });
+        Object.assign(o, { status: r.status, note: r.note }); closeModal(); render(); toast('Сохранено');
+      } catch (e) { toast(e.message); }
+    };
+  }
+  afterRender.orders = () => {
+    const m = $('main');
+    m.onclick = e => {
+      const n = e.target.closest('[data-onext]'), mo = e.target.closest('[data-omore]'), ar = e.target.closest('[data-arch]');
+      if (n) { const o = D.orders.find(x => x.id === +n.dataset.onext), c = COLS.find(c => c.id === o.status); c && c.next && setStatus(o.id, c.next); }
+      else if (mo) openOrder(mo.dataset.omore);
+      else if (ar) { showArchive = showArchive === ar.dataset.arch ? '' : ar.dataset.arch; render(); }
+    };
+    // перетаскивание карточек между колонками (на компьютере)
+    m.querySelectorAll('.oc[draggable="true"]').forEach(c => {
+      c.ondragstart = e => { e.dataTransfer.setData('text/plain', c.dataset.oid); c.classList.add('drag'); };
+      c.ondragend = () => c.classList.remove('drag');
+    });
+    m.querySelectorAll('.bcol').forEach(col => {
+      col.ondragover = e => { e.preventDefault(); col.classList.add('over'); };
+      col.ondragleave = () => col.classList.remove('over');
+      col.ondrop = e => { e.preventDefault(); col.classList.remove('over'); setStatus(e.dataTransfer.getData('text/plain'), col.dataset.col); };
+    });
+  };
 
   // =====================================================================
   // НАСТРОЙКИ

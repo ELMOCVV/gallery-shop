@@ -179,3 +179,30 @@ tr.dragging td { background: #fff8ea; }
 @media (max-width: 760px) {
   table.t td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 600; margin-bottom: 3px; }
 }
+
+/* доска заказов */
+.board { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+.board.arch { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); margin-top: 12px; }
+.bcol { background: #ece7de; border-radius: 14px; padding: 10px; min-height: 140px; transition: background .15s; }
+.bcol.over { background: #e2d7c2; box-shadow: inset 0 0 0 2px var(--acc2); }
+.bcol-h { display: flex; align-items: center; gap: 8px; font-weight: 700; padding: 2px 4px 10px; }
+.bcol-h i { margin-left: auto; font-style: normal; font-size: 12px; background: #fff; border-radius: 999px; padding: 1px 8px; color: var(--muted); }
+.sdot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; }
+.sdot.new { background: #e0483a; } .sdot.paid { background: #d2a13f; } .sdot.ready { background: #3f8ed2; } .sdot.shipped { background: #3aa06a; }
+.bcol-b { display: grid; gap: 8px; }
+.bempty { color: var(--muted); font-size: 13px; text-align: center; padding: 18px 0; }
+.oc { background: #fff; border-radius: 12px; padding: 10px 12px; box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 0 0 1px var(--line); cursor: grab; }
+.oc.drag { opacity: .45; }
+.oc-h { display: flex; justify-content: space-between; align-items: baseline; }
+.oc-h span { font-size: 12px; color: var(--muted); }
+.oc-who { font-size: 13px; margin-top: 2px; }
+.oc-items { margin: 8px 0 0; padding-left: 16px; font-size: 13px; }
+.oc-items li { margin: 1px 0; }
+.pill.gift { background: #fbe3df; color: #b0372b; font-size: 11px; padding: 0 6px; border-radius: 6px; }
+.oc-note { margin-top: 8px; font-size: 12px; background: #faf6ee; border-radius: 8px; padding: 6px 8px; color: #5d5446; white-space: pre-line; }
+.oc-f { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+@media (max-width: 760px) {
+  /* на телефоне — колонки листаются вбок, как доска */
+  .board:not(.arch) { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; margin: 0 -12px; padding: 0 12px 8px; scroll-padding: 0 12px; }
+  .board:not(.arch) .bcol { flex: 0 0 84%; scroll-snap-align: start; }
+}

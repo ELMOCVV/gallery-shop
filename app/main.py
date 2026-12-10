@@ -1,4 +1,5 @@
 import hashlib
+from datetime import datetime
 import os
 import re
 import time
@@ -50,6 +51,18 @@ def startup():
         seed_tags(db)
     with SessionLocal() as db:
         rewatermark_all(db)
+
+
+@app.on_event("startup")
+async def webhook_refresh():
+    """Бот должен получать и сообщения бизнес-аккаунта менеджера — обновляем подписку вебхука сам,
+    без нажатия «Подключить бота». Ошибка сети запуск не ломает."""
+    if PUBLIC_URL and BOT_TOKEN:
+        try:
+            await tg.call("setWebhook", url=f"{PUBLIC_URL}/bot/webhook/{WEBHOOK_SECRET}", secret_token=WEBHOOK_SECRET,
+                          allowed_updates=ALLOWED_UPDATES)
+        except Exception as e:
+            print("webhook refresh failed", e)
 
 
 def make_bundle_promo(db: Session):
@@ -197,7 +210,7 @@ def migrate():
                 "frames": {"slice_px": "INTEGER"},
                 "categories": {"cover_key": "VARCHAR(300)"},
                 "promos": {"kind": "VARCHAR(20) DEFAULT 'banner'"},
-                "orders": {"items": "JSON"}}
+                "orders": {"items": "JSON", "status": "VARCHAR(12) DEFAULT 'new'", "status_at": "TIMESTAMP", "note": "TEXT DEFAULT ''"}}
     insp = inspect(engine)
     with engine.begin() as conn:
         for table, cols in new_cols.items():
@@ -375,7 +388,7 @@ def _price_item(db: Session, types: list, raw: dict):
 
 
 def _check_bundle(db: Session, items: list):
-    """Акция 1+1=3: в группе акции ровно две платные и одна в подарок, подарок не дороже самой дешёвой."""
+    """Акция 1+1=3: в группе акции ровно две платные и одна в подарок; подарок до gift_max (1500 грн) и не дороже самой дешёвой."""
     group = [i for i in items if i["promo"]]
     if not group:
         if any(i["gift"] for i in items):
@@ -388,8 +401,9 @@ def _check_bundle(db: Session, items: list):
     gifts = [i for i in group if i["gift"]]
     if len(paid) != 2 or len(gifts) != 1:
         raise HTTPException(400, "По акции нужно выбрать две картины и одну в подарок")
-    if gifts[0]["price"] > min(i["price"] for i in paid):
-        raise HTTPException(400, "Подарок не может стоить дороже выбранных картин")
+    gift_max = int(get_settings(db).get("gift_max") or 1500)
+    if gifts[0]["price"] > min([gift_max] + [i["price"] for i in paid]):
+        raise HTTPException(400, f"Подарок — любая картина до {gift_max} грн")
     return promo
 
 
@@ -426,25 +440,96 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
     lines.append(f"Итого: {total} {cur}")
     order_text = "\n".join(lines)
 
-    order = Order(product_id=items[0]["product_id"], items=items, customer=user, text=order_text, price=total)
+    # бизнес-режим подключён — бот видит переписку менеджера: заказ ждёт, пока покупатель
+    # правда отправит сообщение; иначе — сразу новый, как раньше
+    wait_msg = business_on(db)
+    order = Order(product_id=items[0]["product_id"], items=items, customer=user, text=order_text, price=total,
+                  status="draft" if wait_msg else "new", status_at=datetime.utcnow())
     db.add(order)
     db.commit()
+    if not wait_msg:
+        await notify_order(db, order)
 
-    # копия заказа админам — чтобы не потерялся, даже если покупатель не нажмёт «Отправить»
+    manager = manager_username(settings)
+    message = f"Здравствуйте! Хочу заказать:\n\n{order_text}\n\nЗаказ №{order.id}"
+    return {"order_id": order.id, "text": message, "manager": manager,
+            "url": f"https://t.me/{manager}?text={quote(message)}"}
+
+
+ALLOWED_UPDATES = ["message", "business_connection", "business_message"]
+ORDER_STATUSES = ("draft", "new", "paid", "ready", "shipped", "cancelled")
+
+
+def business_on(db: Session) -> bool:
+    st = db.get(Setting, "business")
+    return bool(st and isinstance(st.value, dict) and st.value.get("enabled"))
+
+
+async def notify_order(db: Session, order: Order):
+    """Копия заказа админам в бота."""
+    user = order.customer or {}
     who = " ".join(x for x in [user.get("first_name"), user.get("last_name")] if x) or "Покупатель"
     if user.get("username"):
         who += f" (@{user['username']})"
-    copy = f"🛒 Заказ №{order.id}\n{who}\n\n{order_text}"
+    copy = f"🛒 Заказ №{order.id}\n{who}\n\n{order.text}"
     if user.get("id"):
         copy += f"\n\nНаписать: tg://user?id={user['id']}"
     for a in db.scalars(select(Admin).where(Admin.notify.is_(True))):
         if a.telegram_id:
             await tg.call("sendMessage", chat_id=a.telegram_id, text=copy)
 
-    manager = manager_username(settings)
-    message = f"Здравствуйте! Хочу заказать:\n\n{order_text}\n\nЗаказ №{order.id}"
-    return {"order_id": order.id, "text": message, "manager": manager,
-            "url": f"https://t.me/{manager}?text={quote(message)}"}
+
+ORDER_RE = re.compile(r"Заказ\s*№\s*(\d+)")
+
+
+async def on_business_update(db: Session, upd: dict):
+    """Telegram Business: менеджер подключил бота к своему аккаунту — бот видит его личные переписки.
+    Как только покупатель отправил менеджеру сообщение с «Заказ №N», заказ становится новым."""
+    bc = upd.get("business_connection")
+    if bc:
+        u = bc.get("user") or {}
+        val = {"id": bc.get("id"), "user_id": u.get("id"), "username": u.get("username"), "enabled": bool(bc.get("is_enabled"))}
+        st = db.get(Setting, "business")
+        if st:
+            st.value = val
+        else:
+            db.add(Setting(key="business", value=val))
+        db.commit()
+        return
+    msg = upd.get("business_message")
+    if not msg:
+        return
+    st = db.get(Setting, "business")
+    bcv = st.value if st and isinstance(st.value, dict) else {}
+    sender = (msg.get("from") or {}).get("id")
+    if not sender or sender == bcv.get("user_id"):   # свои сообщения менеджера не считаем
+        return
+    m = ORDER_RE.search(msg.get("text") or msg.get("caption") or "")
+    if not m:
+        return
+    order = db.get(Order, int(m.group(1)))
+    # заказ подтверждает только тот, кто его оформил
+    if not order or order.status != "draft" or (order.customer or {}).get("id") != sender:
+        return
+    order.status, order.status_at = "new", datetime.utcnow()
+    db.commit()
+    await notify_order(db, order)
+
+
+@app.put("/api/admin/orders/{oid}")
+def order_update(oid: int, data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    """Доска заказов: перенос между колонками и заметка."""
+    o = db.get(Order, oid) or _404()
+    if "status" in data:
+        if data["status"] not in ORDER_STATUSES:
+            raise HTTPException(400, "Неизвестный статус")
+        if data["status"] != o.status:
+            o.status, o.status_at = data["status"], datetime.utcnow()
+    if "note" in data:
+        o.note = str(data["note"] or "")[:2000]
+    db.commit()
+    return row(o) | {"created_at": o.created_at.isoformat(),
+                     "status_at": o.status_at.isoformat() if o.status_at else None}
 
 
 # ---------------- бот ----------------
@@ -456,6 +541,9 @@ async def bot_webhook(secret: str, request: Request, db: Session = Depends(get_d
     if not (_hmac.compare_digest(secret, WEBHOOK_SECRET) and _hmac.compare_digest(header, WEBHOOK_SECRET)):
         raise HTTPException(403)
     upd = await request.json()
+    if upd.get("business_connection") or upd.get("business_message"):
+        await on_business_update(db, upd)
+        return {"ok": True}
     msg = upd.get("message") or {}
     chat = msg.get("chat", {})
     if (msg.get("text") or "").startswith("/start") and chat.get("id"):
@@ -536,8 +624,8 @@ def admin_data(admin: Admin = Depends(current_admin), db: Session = Depends(get_
         d = row(p)
         d["image_url"] = f"/media/{p.image_key}" if p.image_key else None
         promos.append(d)
-    orders = [row(o) | {"created_at": o.created_at.isoformat()} for o in
-              db.scalars(select(Order).order_by(Order.id.desc()).limit(200))]
+    orders = [row(o) | {"created_at": o.created_at.isoformat(), "status_at": o.status_at.isoformat() if o.status_at else None}
+              for o in db.scalars(select(Order).order_by(Order.id.desc()).limit(300))]
     return {
         "me": row(admin),
         "settings": settings,
@@ -548,6 +636,7 @@ def admin_data(admin: Admin = Depends(current_admin), db: Session = Depends(get_
         "promos": promos,
         "admins": [row(a) for a in db.scalars(select(Admin).order_by(Admin.id))],
         "orders": orders,
+        "business": (db.get(Setting, "business").value if db.get(Setting, "business") else None),
         "hit_stats": dict(order_counts(db, settings.get("hits_days") or 30)),
         "hits": hit_ids(db, settings, db.scalars(select(Product).where(Product.is_active.is_(True))).all()),
         "webhook_hint": bool(PUBLIC_URL),
@@ -712,7 +801,7 @@ async def bot_setup(admin: Admin = Depends(current_admin)):
     if not PUBLIC_URL:
         raise HTTPException(400, "Задайте переменную PUBLIC_URL (адрес сервиса на Railway)")
     r1 = await tg.call("setWebhook", url=f"{PUBLIC_URL}/bot/webhook/{WEBHOOK_SECRET}", secret_token=WEBHOOK_SECRET,
-                       allowed_updates=["message"], drop_pending_updates=True)
+                       allowed_updates=ALLOWED_UPDATES, drop_pending_updates=True)
     r2 = await tg.call("setChatMenuButton",
                        menu_button={"type": "web_app", "text": "Витрина", "web_app": {"url": f"{PUBLIC_URL}/app/?v={VERSION}"}})
     return {"webhook": r1, "menu_button": r2}
