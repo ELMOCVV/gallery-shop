@@ -478,3 +478,6 @@ body { padding-bottom: calc(96px + var(--safe-b)); }
   .gcta .gx em { font-size: 12.5px; }
 }
 @media (max-width: 370px) { .gcta { padding-left: 14px; gap: 8px; } .gcta .gx b { font-size: 14px; } .gcta .gx em { font-size: 12px; } }
+
+/* картины не сохраняются долгим нажатием и не перетаскиваются: защита от случайного «Сохранить изображение» */
+img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: none; -webkit-user-select: none; user-select: none; }

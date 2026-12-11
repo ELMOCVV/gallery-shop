@@ -28,6 +28,9 @@
   };
 
   const S = { data: null, cat: null, sub: null, query: '', product: null, sel: {}, photo: null, img: null, mode: 'cart' };
+  // без меню «Сохранить изображение» и перетаскивания картинок (скачать всё равно можно только с водяным знаком)
+  document.addEventListener('contextmenu', e => { if (e.target.closest('img, canvas')) e.preventDefault(); });
+  document.addEventListener('dragstart', e => { if (e.target.closest('img, canvas')) e.preventDefault(); });
   const PROMO_KEY = 'promo_hidden', CART_KEY = 'cart_v1', CODE_KEY = 'promo_code_v1';
 
   if (tg) {
