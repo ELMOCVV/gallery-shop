@@ -150,3 +150,22 @@ class Order(Base):
     status: Mapped[str] = mapped_column(String(12), default="new")
     status_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     note: Mapped[str] = mapped_column(Text, default="")
+    promo_code: Mapped[str] = mapped_column(String(40), default="")   # применённый промокод
+    discount: Mapped[int] = mapped_column(Integer, default=0)          # скидка по нему, грн
+
+
+class PromoCode(Base):
+    """Промокод. Одноразовые генерирует админка (WG-XXXXX), свои слова (NEWYEAR) — с лимитом и сроком."""
+    __tablename__ = "promo_codes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(10), default="percent")   # percent | fixed
+    value: Mapped[int] = mapped_column(Integer, default=10)
+    single: Mapped[bool] = mapped_column(Boolean, default=False)       # сгенерирован: один раз
+    max_uses: Mapped[int | None] = mapped_column(Integer, nullable=True)  # пусто — без лимита
+    used_count: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[str | None] = mapped_column(String(10), nullable=True)  # YYYY-MM-DD включительно
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str] = mapped_column(String(200), default="")
+    uses: Mapped[list] = mapped_column(JSON, default=list)             # [{order_id, user, at}]
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

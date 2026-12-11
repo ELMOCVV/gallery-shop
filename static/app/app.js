@@ -19,10 +19,16 @@
       if (!r.ok) throw new Error(d.detail || 'Ошибка');
       return d;
     },
+    promo: async code => {
+      const r = await fetch('/api/promo-check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || 'Промокод не подошёл');
+      return d;
+    },
   };
 
   const S = { data: null, cat: null, sub: null, query: '', product: null, sel: {}, photo: null, img: null, mode: 'cart' };
-  const PROMO_KEY = 'promo_hidden', CART_KEY = 'cart_v1';
+  const PROMO_KEY = 'promo_hidden', CART_KEY = 'cart_v1', CODE_KEY = 'promo_code_v1';
 
   if (tg) {
     tg.ready(); tg.expand();
@@ -34,6 +40,7 @@
     soft() { try { tg.HapticFeedback.impactOccurred('soft'); } catch (e) { } },
     ok() { try { tg.HapticFeedback.notificationOccurred('success'); } catch (e) { } },
     sel() { try { tg.HapticFeedback.selectionChanged(); } catch (e) { } },
+    err() { try { tg.HapticFeedback.notificationOccurred('error'); } catch (e) { } },
   };
   const store = {
     get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
@@ -933,10 +940,22 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     }
     return { none: true, idx: [] };   // картин три и больше, но подарком ни одна быть не может
   }
+  // промокод: проверен сервером при вводе и ещё раз при оформлении; с акцией 1+1=3 не складывается
+  let code = store.get(CODE_KEY);
+  const codeOff = () => { const B = cartBundle(); return !!(B && !B.none); };
+  const codeDisc = sum => !code ? 0 : code.kind === 'percent' ? Math.floor(sum * code.value / 100) : Math.min(code.value, sum);
+  function codeBlock() {
+    if (!code) return `<div class="pcode"><input id="pcIn" placeholder="Промокод" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="30">
+        <button class="press" id="pcApply">Применить</button></div><div class="pcerr" id="pcErr"></div>`;
+    return `<div class="pcode on${codeOff() ? ' off' : ''}"><span class="pct"><b>${esc(code.code)}</b><em>${esc(code.label)}</em></span>
+        <button class="press" id="pcDel">Убрать</button></div>
+      ${codeOff() ? '<div class="pcerr show">Промокод не суммируется с акцией 1+1=3 — сейчас действует акция</div>' : ''}`;
+  }
   function cartTail() {
     const pr = bundle(), rows = cart.map(it => ({ it, info: itemInfo(it) })).filter(r => r.info);
     const B = cartBundle();
     const full = rows.reduce((a, r) => a + r.info.price, 0), disc = B && !B.none ? B.price : 0;
+    const cdisc = disc ? 0 : codeDisc(full);
     // уже две картины в заказе, а акция действует — вместо подсказки кнопка «выберите подарок»
     const paid = giftPair();
     const promoBlock = !pr || (B && !B.none) ? '' : B && B.none
@@ -947,10 +966,11 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
           <span class="gx"><b>Третья картина в подарок</b><em>до ${money(giftMax())}</em></span>
           <span class="ga">${ICON_NEXT}</span></button>`
       : `<button class="hint press" data-act="pick"><b>${esc(pr.title)}</b><div>${esc(pr.text || 'Выберите две картины — третья в подарок')}</div></button>`;
-    return promoBlock +
+    return promoBlock + codeBlock() +
       `<div class="sum"><div><span>Картины, ${rows.length} шт.</span><span>${money(full)}</span></div>
         ${disc ? `<div class="ds"><span>Акция ${esc(pr ? pr.title : '')}</span><span>−${money(disc)}</span></div>` : ''}
-        <div class="tot"><span>Итого</span><span>${money(full - disc)}</span></div></div>
+        ${cdisc ? `<div class="ds"><span>Промокод ${esc(code.code)}</span><span>−${money(cdisc)}</span></div>` : ''}
+        <div class="tot"><span>Итого</span><span>${money(full - disc - cdisc)}</span></div></div>
       <button class="buy wide press" id="sendOrder">Оформить заказ</button>`;
   }
   function renderCart() {
@@ -997,19 +1017,39 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       return;
     }
     if (e.target.closest('#sendOrder')) sendOrder(e.target.closest('#sendOrder'));
+    if (e.target.closest('#pcApply')) applyCode();
+    if (e.target.closest('#pcDel')) { code = null; store.set(CODE_KEY, null); $('cartTail').innerHTML = cartTail(); }
   });
+  $('cartBox').addEventListener('keydown', e => { if (e.target.id === 'pcIn' && e.key === 'Enter') { e.preventDefault(); applyCode(); } });
+  async function applyCode() {
+    const inp = $('pcIn'), btn = $('pcApply'), val = (inp.value || '').replace(/\s+/g, '').toUpperCase();
+    if (!val) return inp.focus();
+    btn.disabled = true;
+    try {
+      code = await API.promo(val);
+      store.set(CODE_KEY, code); haptic.ok();
+      $('cartTail').innerHTML = cartTail();
+    } catch (err) {
+      haptic.err();
+      const el = $('pcErr'); el.textContent = err.message || 'Промокод не подошёл'; el.classList.add('show');
+    } finally { if (btn.isConnected) btn.disabled = false; }
+  }
   async function sendOrder(btn) {
     btn.disabled = true;
     try {
       const d = await API.order({ init_data: tg ? tg.initData : '', items: (() => { const B = cartBundle(), on = B && !B.none;
-        return cart.map((i, n) => ({ product_id: i.product_id, selection: i.sel, promo: !!(on && B.idx.includes(n)), gift: !!(on && B.gift === n) })); })() });
+        return cart.map((i, n) => ({ product_id: i.product_id, selection: i.sel, promo: !!(on && B.idx.includes(n)), gift: !!(on && B.gift === n) })); })(),
+        promo_code: code && !codeOff() ? code.code : '' });
       haptic.ok();
       // сразу в чат с менеджером: сообщение с заказом уже написано
       if (tg) tg.openTelegramLink(d.url);
       else if (window.SANDBOX) toast('В Telegram сейчас откроется чат с менеджером с готовым заказом');
       else window.open(d.url, '_blank');
-      cart = []; saveCart(); updateDot(); renderCart();
+      cart = []; saveCart(); updateDot();
+      code = null; store.set(CODE_KEY, null); renderCart();
     } catch (err) {
+      // код успели использовать или выключили — убираем его, сумма пересчитается
+      if (/промокод/i.test(err.message || '')) { code = null; store.set(CODE_KEY, null); renderCart(); }
       toast(err.message || 'Не получилось оформить заказ');
     } finally { btn.disabled = false; }
   }

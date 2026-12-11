@@ -877,6 +877,99 @@
   });
 
   // =====================================================================
+  // ПРОМОКОДЫ
+  // =====================================================================
+  // Одноразовые WG-XXXXX генерируются пачкой до 20, свои слова (NEWYEAR) — с лимитом и сроком.
+  // Использованные, истёкшие и выключенные — в архиве: какой заказ, кто и когда.
+  let codeView = 'active', lastGen = [];
+  const CST = { used: 'Использован', expired: 'Срок прошёл', off: 'Выключен' };
+  const kindSel = (id, cur) => `<select id="${id}" style="width:auto">${opt('percent', '%', cur)}${opt('fixed', D.settings.currency || 'грн', cur)}</select>`;
+  const fmtDay = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const useLine = u => `<div class="cuse">№${u.order_id} · ${esc(u.user || '')} · ${u.at ? new Date(u.at + 'Z').toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</div>`;
+  function codeRow(c, arch) {
+    const lim = c.max_uses ? `${c.used_count} из ${c.max_uses}` : `${c.used_count} · без лимита`;
+    return `<tr><td data-label="Код"><b class="ccode">${esc(c.code)}</b>${c.note ? `<div class="muted">${esc(c.note)}</div>` : ''}</td>
+      <td data-label="Скидка"><span class="pill">${esc(c.label)}</span></td>
+      <td data-label="Вид">${c.single ? 'одноразовый' : 'слово'}</td>
+      <td data-label="Применён">${c.single ? (c.used_count ? 'да' : 'нет') : lim}${(c.uses || []).map(useLine).join('')}</td>
+      <td data-label="Действует до">${c.expires_at ? fmtDay(c.expires_at) : '<span class="muted">без срока</span>'}</td>
+      ${arch ? `<td data-label="Статус"><span class="pill ${c.status}">${CST[c.status] || ''}</span></td>` : ''}
+      <td class="act"><button class="btn sm sec" data-ccopy="${esc(c.code)}">Копировать</button>
+        ${c.status === 'active' ? `<button class="btn sm sec" data-con="${c.id}:0">Выключить</button>` : c.status === 'off' ? `<button class="btn sm sec" data-con="${c.id}:1">Включить</button>` : ''}
+        <button class="btn sm danger" data-cdel="${c.id}">Удалить</button></td></tr>`;
+  }
+  SECTIONS.codes = () => {
+    const act = D.codes.filter(c => c.status === 'active'), arch = D.codes.filter(c => c.status !== 'active');
+    const list = codeView === 'active' ? act : arch;
+    return `<div class="head"><h2>Промокоды</h2></div>
+    <p class="muted" style="margin-top:-8px">Покупатель вводит код в корзине, скидка видна сразу; сервер проверяет код ещё раз при оформлении.
+      Код не суммируется с акцией 1+1=3: если в корзине сработала акция, код не применяется. Отменили заказ на доске — код снова действует.</p>
+    <div class="grid2 codes-top">
+      <div class="panel"><h3>Одноразовые коды</h3>
+        <p class="muted" style="margin-top:-6px">Каждый код применяется один раз. Удобно раздавать по одному: в сторис, постоянным покупателям.</p>
+        <div class="grid3">
+          <label class="f">Сколько, шт.<input type="number" min="1" max="20" id="gN" value="5"></label>
+          <label class="f">Скидка<span class="row" style="flex-wrap:nowrap;gap:6px"><input type="number" min="1" id="gV" value="10">${kindSel('gK', 'percent')}</span></label>
+          <label class="f">Действует до<input type="date" id="gE"></label>
+        </div>
+        <label class="f" style="margin-top:10px">Пометка (видно только в админке)<input id="gNote" maxlength="200" placeholder="Например: сторис 12 декабря"></label>
+        <div class="row" style="margin-top:12px"><span style="flex:1"></span><button class="btn" id="gGo">Создать коды</button></div>
+        ${lastGen.length ? `<div class="gen-out"><div class="muted">Готово — новые коды:</div><div class="gen-codes">${lastGen.map(c => `<code>${esc(c)}</code>`).join('')}</div>
+          <button class="btn sm sec" id="gCopy">Скопировать все</button></div>` : ''}
+      </div>
+      <div class="panel"><h3>Свой промокод-слово</h3>
+        <p class="muted" style="margin-top:-6px">Один код на всех для акции, например NEWYEAR. Можно ограничить количество применений и срок.</p>
+        <div class="grid2">
+          <label class="f">Код<input id="nC" maxlength="30" placeholder="NEWYEAR" style="text-transform:uppercase"></label>
+          <label class="f">Скидка<span class="row" style="flex-wrap:nowrap;gap:6px"><input type="number" min="1" id="nV" value="10">${kindSel('nK', 'percent')}</span></label>
+          <label class="f">Сколько раз можно применить<input type="number" min="1" id="nM" placeholder="без ограничений"></label>
+          <label class="f">Действует до<input type="date" id="nE"></label>
+        </div>
+        <label class="f" style="margin-top:10px">Пометка (видно только в админке)<input id="nNote" maxlength="200" placeholder="Например: новогодняя акция в канале"></label>
+        <div class="row" style="margin-top:12px"><span style="flex:1"></span><button class="btn" id="nGo">Создать промокод</button></div>
+      </div>
+    </div>
+    <div class="row" style="margin:4px 0 10px;gap:6px">
+      <button class="btn sm ${codeView === 'active' ? '' : 'sec'}" data-cview="active">Активные (${act.length})</button>
+      <button class="btn sm ${codeView === 'arch' ? '' : 'sec'}" data-cview="arch">Архив (${arch.length})</button></div>
+    ${list.length ? `<table class="t"><thead><tr><th>Код</th><th>Скидка</th><th>Вид</th><th>Применён</th><th>Действует до</th>${codeView === 'arch' ? '<th>Статус</th>' : ''}<th></th></tr></thead>
+      <tbody>${list.map(c => codeRow(c, codeView === 'arch')).join('')}</tbody></table>`
+      : `<div class="panel muted">${codeView === 'active' ? 'Активных промокодов нет — создайте выше.' : 'В архиве пока пусто: сюда попадают использованные, истёкшие и выключенные коды.'}</div>`}`;
+  };
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); toast('Скопировано'); }
+    catch (e) { await dialog({ text: 'Скопируйте вручную:', input: t, ok: 'Готово', cancel: 'Закрыть' }); }
+  }
+  afterRender.codes = () => {
+    const m = $('main');
+    const reloadCodes = async () => { D = await api('GET', '/api/admin/data'); render(); };
+    m.onclick = async e => {
+      const t = e.target;
+      try {
+        if (t.closest('#gGo')) {
+          const made = await api('POST', '/api/admin-codes/generate', { count: +$('gN').value, kind: $('gK').value, value: +$('gV').value,
+            expires_at: $('gE').value, note: $('gNote').value });
+          lastGen = made.map(c => c.code); codeView = 'active'; await reloadCodes(); toast(`Создано кодов: ${made.length}`);
+        } else if (t.closest('#nGo')) {
+          const c = await api('POST', '/api/admin-codes', { code: $('nC').value, kind: $('nK').value, value: +$('nV').value,
+            max_uses: $('nM').value, expires_at: $('nE').value, note: $('nNote').value });
+          codeView = 'active'; await reloadCodes(); toast(`Промокод ${c.code} создан`);
+        } else if (t.closest('#gCopy')) copyText(lastGen.join('\n'));
+        else if (t.closest('[data-ccopy]')) copyText(t.closest('[data-ccopy]').dataset.ccopy);
+        else if (t.closest('[data-cview]')) { codeView = t.closest('[data-cview]').dataset.cview; render(); }
+        else if (t.closest('[data-con]')) {
+          const [id, on] = t.closest('[data-con]').dataset.con.split(':');
+          await api('PUT', '/api/admin-codes/' + id, { is_active: on === '1' }); await reloadCodes(); toast(on === '1' ? 'Включён' : 'Выключен — в архиве');
+        } else if (t.closest('[data-cdel]')) {
+          const c = D.codes.find(x => x.id === +t.closest('[data-cdel]').dataset.cdel);
+          if (!c || !await ask(`Удалить промокод ${c.code}? В заказах он останется, применить его больше будет нельзя.`, { ok: 'Удалить', danger: true })) return;
+          await api('DELETE', '/api/admin-codes/' + c.id); await reloadCodes(); toast('Удалён');
+        }
+      } catch (err) { toast(err.message); }
+    };
+  };
+
+  // =====================================================================
   // ЗАКАЗЫ
   // =====================================================================
   const COLS = [
@@ -903,6 +996,7 @@
       <div class="oc-h"><b>№${o.id}</b><span>${ago(o.created_at)}</span></div>
       <div class="oc-who">${esc(whoOf(o))}${c.username ? ` · <a href="https://t.me/${esc(c.username)}" target="_blank">@${esc(c.username)}</a>` : ''}</div>
       <ul class="oc-items">${items || `<li>${esc((o.text || '').split('\n')[0])}</li>`}</ul>
+      ${o.promo_code ? `<div class="oc-code">Промокод <b>${esc(o.promo_code)}</b> · −${o.discount} ${esc(D.settings.currency || 'грн')}</div>` : ''}
       ${o.note ? `<div class="oc-note">${esc(o.note)}</div>` : ''}
       <div class="oc-f"><b>${o.price} ${esc(D.settings.currency || 'грн')}</b>
         <span class="row" style="gap:6px">
@@ -995,8 +1089,8 @@
         <label class="f">Подзаголовок<input data-f="tagline" value="${esc(s.tagline)}"></label>
         <label class="f">Менеджер (куда уходят заказы), без @<input data-f="manager" value="${esc(s.manager)}"></label>
         <label class="f">Валюта<input data-f="currency" value="${esc(s.currency)}"></label>
-        <label class="f">Сколько картин в «Хитах продаж»<input type="number" min="0" max="20" data-f="hits_count" value="${esc(s.hits_count ?? 6)}"></label>
-        <label class="f">Хиты считать по заказам за, дней<input type="number" min="1" max="365" data-f="hits_days" value="${esc(s.hits_days ?? 30)}"></label>
+        <label class="f">Сколько картин в «Бестселлерах»<input type="number" min="0" max="20" data-f="hits_count" value="${esc(s.hits_count ?? 6)}"></label>
+        <label class="f">Бестселлеры считать по заказам за, дней<input type="number" min="1" max="365" data-f="hits_days" value="${esc(s.hits_days ?? 30)}"></label>
         <label class="f">Картина — «новинка» первые, дней<input type="number" min="1" max="365" data-f="new_days" value="${esc(s.new_days ?? 30)}"></label>
       </div>
       <label class="f" style="margin-top:10px">Текст «О нас»<textarea data-f="about">${esc(s.about)}</textarea></label>

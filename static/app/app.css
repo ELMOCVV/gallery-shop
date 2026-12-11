@@ -452,3 +452,29 @@ body { padding-bottom: calc(96px + var(--safe-b)); }
 .gift-ov[data-mode="reveal"] .tx small { font: 800 34px/1 Manrope, system-ui, sans-serif; letter-spacing: .04em; color: var(--gold); margin-bottom: 10px; text-transform: none; }
 .gift-ov[data-mode="reveal"] .tx b { font: 600 18px/1.25 Manrope, system-ui, sans-serif; letter-spacing: 0; color: #e9e2d6; margin-bottom: 22px; }
 .gift-ov.reveal .tx small { transition-delay: .9s; } .gift-ov.reveal .tx b { transition-delay: 1.15s; }
+
+/* промокод в корзине */
+.pcode { margin: 14px 16px 0; display: flex; gap: 8px; padding: 6px; border-radius: 16px; background: var(--card); }
+.pcode input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: 600 15px Manrope, system-ui, sans-serif;
+  padding: 10px 10px; text-transform: uppercase; letter-spacing: .04em; }
+.pcode input::placeholder { color: var(--muted); text-transform: none; letter-spacing: 0; font-weight: 500; }
+.pcode button { flex: none; border: 0; border-radius: 12px; padding: 0 16px; font-weight: 800; font-size: 14px; background: var(--bg2); color: var(--gold);
+  box-shadow: inset 0 0 0 1px rgba(210,173,103,.45); }
+.pcode button:disabled { opacity: .5; }
+.pcode.on { align-items: center; padding: 6px 6px 6px 14px; box-shadow: inset 0 0 0 1px rgba(127,208,138,.4); }
+.pcode .pct { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+.pcode .pct b { font-weight: 800; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcode .pct em { font-style: normal; font-weight: 700; color: #7fd08a; }
+.pcode.on button { padding: 10px 14px; color: var(--muted); box-shadow: none; }
+.pcode.off { box-shadow: inset 0 0 0 1px var(--line); } .pcode.off .pct { opacity: .55; } .pcode.off .pct em { color: var(--muted); }
+.pcerr { display: none; margin: 6px 20px 0; font-size: 13px; line-height: 1.35; color: #e88a7a; }
+.pcerr.show { display: block; }
+.pcode.on + .pcerr { color: var(--muted); }
+/* кнопка подарка: на телефоне строка «Третья картина в подарок · до 1 500 грн» влезает целиком — подарок-иконка уходит */
+@media (max-width: 440px) {
+  .gcta { gap: 10px; padding: 13px 14px 13px 16px; }
+  .gcta .gi { display: none; }
+  .gcta .gx b { font-size: 14.5px; letter-spacing: -.005em; }
+  .gcta .gx em { font-size: 12.5px; }
+}
+@media (max-width: 370px) { .gcta { padding-left: 14px; gap: 8px; } .gcta .gx b { font-size: 14px; } .gcta .gx em { font-size: 12px; } }

@@ -12,14 +12,14 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import images, storage, tg
+from . import images, promocodes, storage, tg
 from .auth import (clear_session_cookie, client_ip, current_admin, find_admin, rate_limit,
                    set_session_cookie)
 from .config import BASE_DIR, BOT_TOKEN, DEV_LOGIN, MANAGER_USERNAME, PUBLIC_URL
 from .db import Base, SessionLocal, engine, get_db
 from .logic import (DEFAULT_SETTINGS, work_name, active_promos, categories, frames_list, get_settings, hit_ids, new_ids, order_counts,
                     product_dict, resolve_price, row, type_tree)
-from .models import Admin, Category, Frame, Option, OptionValue, Order, Product, ProductType, Promo, Setting
+from .models import Admin, Category, Frame, Option, OptionValue, Order, Product, ProductType, Promo, PromoCode, Setting
 from .seed import seed
 
 app = FastAPI(title="Gallery Shop")
@@ -293,7 +293,8 @@ def migrate():
                 "categories": {"cover_key": "VARCHAR(300)", "tile": "VARCHAR(8) DEFAULT 'sq'", "cover_product_id": "INTEGER",
                                "cover_x": "FLOAT DEFAULT 0.5", "cover_y": "FLOAT DEFAULT 0.5", "cover_zoom": "FLOAT DEFAULT 1"},
                 "promos": {"kind": "VARCHAR(20) DEFAULT 'banner'", "pic1_id": "INTEGER", "pic2_id": "INTEGER"},
-                "orders": {"items": "JSON", "status": "VARCHAR(12) DEFAULT 'new'", "status_at": "TIMESTAMP", "note": "TEXT DEFAULT ''"}}
+                "orders": {"items": "JSON", "status": "VARCHAR(12) DEFAULT 'new'", "status_at": "TIMESTAMP", "note": "TEXT DEFAULT ''",
+                           "promo_code": "VARCHAR(40) DEFAULT ''", "discount": "INTEGER DEFAULT 0"}}
     insp = inspect(engine)
     with engine.begin() as conn:
         for table, cols in new_cols.items():
@@ -447,6 +448,14 @@ def me(payload: dict = Body(...), db: Session = Depends(get_db)):
 MAX_ITEMS = 20
 
 
+@app.post("/api/promo-check")
+def promo_check(request: Request, payload: dict = Body(...), db: Session = Depends(get_db)):
+    """Корзина: подходит ли промокод. Перебирать коды не даём — не больше 15 попыток за 10 минут."""
+    rate_limit(f"promo-ip:{client_ip(request)}", 15, 600)
+    c = promocodes.find(db, payload.get("code"))
+    return promocodes.public(c, get_settings(db).get("currency", "грн"))
+
+
 def _price_item(db: Session, types: list, raw: dict):
     """Проверяет одну позицию заказа и считает цену на сервере (клиенту не верим)."""
     try:
@@ -536,6 +545,16 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
     total = sum(i["price"] for i in items if not i["gift"])
     if promo:
         lines.append(f"\nАкция «{promo['title']}»: подарок −{sum(i['price'] for i in items if i['gift'])} {cur}")
+    # промокод: не вместе с акцией 1+1=3
+    code, disc = None, 0
+    if promocodes.norm(payload.get("promo_code")):
+        if promo:
+            raise HTTPException(400, "Промокод не суммируется с акцией 1+1=3")
+        rate_limit(f"promo-ip:{client_ip(request)}", 15, 600)
+        code = promocodes.find(db, payload.get("promo_code"), lock=True)
+        disc = promocodes.discount(code, total)
+        lines.append(f"\nПромокод {code.code}{' (' + promocodes.label(code, cur) + ')' if code.kind == 'percent' else ''}: −{disc} {cur}")
+        total -= disc
     lines.append(f"Итого: {total} {cur}")
     order_text = "\n".join(lines)
 
@@ -543,8 +562,12 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
     # правда отправит сообщение; иначе — сразу новый, как раньше
     wait_msg = business_on(db)
     order = Order(product_id=items[0]["product_id"], items=items, customer=user, text=order_text, price=total,
-                  status="draft" if wait_msg else "new", status_at=datetime.utcnow())
+                  status="draft" if wait_msg else "new", status_at=datetime.utcnow(),
+                  promo_code=code.code if code else "", discount=disc)
     db.add(order)
+    if code:
+        db.flush()
+        promocodes.use(code, order.id, user)
     db.commit()
     if not wait_msg:
         await notify_order(db, order)
@@ -623,6 +646,12 @@ def order_update(oid: int, data: dict = Body(...), admin: Admin = Depends(curren
         if data["status"] not in ORDER_STATUSES:
             raise HTTPException(400, "Неизвестный статус")
         if data["status"] != o.status:
+            # отменили заказ — промокод снова можно применить; вернули из отменённых — код снова занят
+            c = db.scalars(select(PromoCode).where(PromoCode.code == o.promo_code)).first() if o.promo_code else None
+            if c and data["status"] == "cancelled":
+                promocodes.release(c, o.id)
+            elif c and o.status == "cancelled" and not any(u.get("order_id") == o.id for u in c.uses or []):
+                promocodes.use(c, o.id, o.customer or {})
             o.status, o.status_at = data["status"], datetime.utcnow()
     if "note" in data:
         o.note = str(data["note"] or "")[:2000]
@@ -735,6 +764,7 @@ def admin_data(admin: Admin = Depends(current_admin), db: Session = Depends(get_
         "promos": promos,
         "admins": [row(a) for a in db.scalars(select(Admin).order_by(Admin.id))],
         "orders": orders,
+        "codes": [promocodes.admin_row(c) for c in db.scalars(select(PromoCode).order_by(PromoCode.id.desc()))],
         "business": (db.get(Setting, "business").value if db.get(Setting, "business") else None),
         "hit_stats": dict(order_counts(db, settings.get("hits_days") or 30)),
         "hits": hit_ids(db, settings, db.scalars(select(Product).where(Product.is_active.is_(True))).all()),
@@ -766,6 +796,64 @@ def _clean(model, data: dict) -> dict:
         if v == "" and k.endswith(("_id", "_cm")):
             out[k] = None
     return out
+
+
+# ---------------- админка: промокоды ----------------
+
+@app.post("/api/admin-codes/generate")
+def codes_generate(data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    """Пачка одноразовых кодов WG-XXXXX: от 1 до 20 штук с одной скидкой."""
+    try:
+        n = int(data.get("count") or 1)
+    except (TypeError, ValueError):
+        n = 0
+    if not 1 <= n <= 20:
+        raise HTTPException(400, "Количество — от 1 до 20")
+    fields = promocodes.clean({k: data.get(k) for k in ("kind", "value", "expires_at", "note")})
+    made = []
+    for _ in range(n):
+        c = PromoCode(code=promocodes.new_code(db), single=True, max_uses=1, **fields)
+        db.add(c)
+        db.flush()
+        made.append(c)
+    db.commit()
+    return [promocodes.admin_row(c) for c in made]
+
+
+@app.post("/api/admin-codes")
+def codes_create(data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    """Свой промокод-слово для акции: NEWYEAR и т. п."""
+    code = promocodes.norm(data.get("code"))
+    if not promocodes.CODE_RE.match(code):
+        raise HTTPException(400, "Код — от 3 до 30 букв и цифр, можно дефис")
+    if db.scalar(select(PromoCode.id).where(PromoCode.code == code)):
+        raise HTTPException(409, "Такой промокод уже есть")
+    fields = promocodes.clean({k: data.get(k) for k in ("kind", "value", "expires_at", "max_uses", "note")})
+    c = PromoCode(code=code, single=False, **fields)
+    db.add(c)
+    db.commit()
+    return promocodes.admin_row(c)
+
+
+@app.put("/api/admin-codes/{cid}")
+def codes_update(cid: int, data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    c = db.get(PromoCode, cid) or _404()
+    fields = promocodes.clean({k: v for k, v in data.items() if k in ("value", "expires_at", "max_uses", "note", "is_active")} | {"_kind": c.kind},
+                              partial=True)
+    if c.single:
+        fields.pop("max_uses", None)
+    for k, v in fields.items():
+        setattr(c, k, v)
+    db.commit()
+    return promocodes.admin_row(c)
+
+
+@app.delete("/api/admin-codes/{cid}")
+def codes_delete(cid: int, admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    c = db.get(PromoCode, cid) or _404()
+    db.delete(c)
+    db.commit()
+    return {"ok": True}
 
 
 @app.post("/api/admin/{entity}")

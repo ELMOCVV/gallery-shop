@@ -283,3 +283,14 @@ tr.dragging td { background: #fff8ea; }
 .savebar.on { display: flex; }
 .savebar span { flex: 1; font-size: 13px; }
 .savebar .btn.sec { background: #3a352f; color: #f3ede2; }
+
+/* промокоды */
+.codes-top .panel { margin-bottom: 0; }
+.codes-top { margin-bottom: 16px; align-items: start; }
+.ccode { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .03em; }
+.cuse { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.gen-out { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); display: grid; gap: 8px; justify-items: start; }
+.gen-codes { display: flex; flex-wrap: wrap; gap: 6px; }
+.gen-codes code { font-size: 14px; padding: 4px 8px; }
+.pill.used { background: #e4efe3; color: #2f6b2c; } .pill.expired { background: #eee; color: #777; } .pill.off { background: #fbe3df; color: #b0372b; }
+.oc-code { margin-top: 6px; font-size: 12px; color: #2f6b2c; background: #eef6ec; border-radius: 8px; padding: 4px 8px; }
