@@ -7,7 +7,7 @@
   const ICON_X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>';
   const ICON_GIFT = '<svg viewBox="0 0 24 24"><rect x="3.5" y="8.5" width="17" height="4" rx="1"/><path d="M5 12.5V20h14v-7.5M12 8.5V20"/><path d="M12 8.5S10.6 4 8.2 4.4C6.4 4.7 6.6 7.6 9 8.5M12 8.5s1.4-4.5 3.8-4.1c1.8.3 1.6 3.2-.8 4.1"/></svg>';
   const ICON_NEXT = '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
-  const ICON_BAG = '<svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg>';
+  const ICON_BAG = '<svg viewBox="0 0 24 24"><path d="M3 4.5h2.2l2.2 10a1.7 1.7 0 0 0 1.7 1.3h7.6a1.7 1.7 0 0 0 1.6-1.2L20.3 8H6.1"/><circle cx="9.6" cy="19.6" r="1.25"/><circle cx="17" cy="19.6" r="1.25"/></svg>';   // корзина-тележка из магазина
 
   // обращения к серверу; в песочнице (claude.ai) их подменяет sandbox.js — сам код витрины тот же
   const API = window.SANDBOX || {
@@ -77,7 +77,8 @@
     const promo = ok.filter(i => i.promo);
     // акция неполная или закончилась — убираем её целиком, обычные картины оставляем
     const valid = bundle() && promo.length === 3 && promo.filter(i => i.gift).length === 1;
-    cart = valid ? ok : ok.filter(i => !i.promo);
+    // выбранный набор сломался — картины остаются, сбрасываем только отметки акции (корзина подберёт подарок сама)
+    cart = valid ? ok : ok.map(({ promo, gift, ...rest }) => rest);
     saveCart();
   }
   function updateDot(bump) {
@@ -490,7 +491,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     S.sel = init ? init.sel : {};
     // подарок — только Стандарт (без Премиума и рамки): берём самый дешёвый вариант, версию не даём менять
     $('pTitle').textContent = p.title;
-    $('buyBtn').textContent = mode === 'pick' ? 'Выбрать для акции' : mode === 'gift' ? 'Забрать в подарок' : 'В заказ';
+    $('buyBtn').textContent = mode === 'pick' ? 'Выбрать для акции' : mode === 'gift' ? 'Забрать в подарок' : 'В корзину';
     const ph = p.photos || [];
     $('photosBtn').hidden = !ph.length; $('photosN').textContent = ph.length ? `Фото ${ph.length}` : '';
     $('product').classList.remove('busy', 'sizing', 'clean'); $('optSheet').classList.remove('on'); $('photoView').hidden = true;
@@ -656,7 +657,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if (S.mode === 'gift') { closeSheet('product'); return finishBundle(item); }
     cart.push(item); saveCart(); updateDot(true); haptic.ok();
     closeSheet('product');
-    toast(`«${S.product.title}» в заказе`);
+    toast(`«${S.product.title}» в корзине`);
   };
 
   // ---------- акция 1+1=3 ----------
@@ -874,7 +875,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if (mode === 'reveal') {
       const p = prod(item.product_id), t = typeOf(p), aspect = giftAspect(t, p, item.sel);
       g.dataset.mode = 'reveal';
-      giftText('', p.title, 'в подарок', 'К моим картинам', 'Все три картины отложены для вас');
+      giftText('', p.title, 'в подарок', 'Перейти в корзину', 'Все три картины отложены для вас');
       giftStage(aspect);
       g.className = 'gift-ov on swap';
       drawPackage($('gEmpty'), aspect);
@@ -916,12 +917,32 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     renderPick(); startGift();
   }
   document.addEventListener('click', e => { if (e.target.closest('[data-act="gift"]')) openGiftFromCart(); });
+  // Акция 1+1=3 в корзине. Подарок — только картина в версии Стандарт, до giftMax и не дороже двух оплачиваемых.
+  // Подарок, выбранный через «Выбрать», сохраняется; иначе корзина подбирает его сама из трёх и больше картин.
+  const isPremium = it => ((itemInfo(it) || {}).names || []).some(n => /премиум/i.test(n));
+  function cartBundle() {
+    if (!bundle()) return null;
+    const rows = cart.map((it, i) => ({ it, i, info: itemInfo(it) })).filter(r => r.info);
+    const ex = rows.filter(r => r.it.promo), g0 = ex.find(r => r.it.gift);
+    if (ex.length === 3 && g0) return { idx: ex.map(r => r.i), gift: g0.i, price: g0.info.price };
+    if (rows.length < 3) return null;
+    const cands = rows.filter(r => r.info.price <= giftMax() && !isPremium(r.it)).sort((a, b) => b.info.price - a.info.price || b.i - a.i);   // при равной цене подарок — добавленная последней
+    for (const g of cands) {
+      const paid = rows.filter(r => r !== g).sort((a, b) => b.info.price - a.info.price).slice(0, 2);
+      if (paid.length === 2 && paid.every(r => r.info.price >= g.info.price)) return { idx: [...paid.map(r => r.i), g.i], gift: g.i, price: g.info.price };
+    }
+    return { none: true, idx: [] };   // картин три и больше, но подарком ни одна быть не может
+  }
   function cartTail() {
     const pr = bundle(), rows = cart.map(it => ({ it, info: itemInfo(it) })).filter(r => r.info);
-    const full = rows.reduce((a, r) => a + r.info.price, 0), disc = rows.filter(r => r.it.gift).reduce((a, r) => a + r.info.price, 0);
+    const B = cartBundle();
+    const full = rows.reduce((a, r) => a + r.info.price, 0), disc = B && !B.none ? B.price : 0;
     // уже две картины в заказе, а акция действует — вместо подсказки кнопка «выберите подарок»
     const paid = giftPair();
-    const promoBlock = !pr || cart.some(i => i.promo) ? '' : paid.length === 2
+    const promoBlock = !pr || (B && !B.none) ? '' : B && B.none
+      ? `<div class="gnote"><b>${esc(pr.title)}</b><span>Подарком может быть только картина в версии Стандарт до ${money(giftMax())}. Смените версию одной из картин или выберите подарок.</span>
+          <button class="buy press" data-act="gift">Выбрать подарок</button></div>`
+      : paid.length === 2
       ? `<button class="gcta press" data-act="gift"><span class="gi">${ICON_GIFT}</span>
           <span class="gx"><b>Поздравляем! Третья картина — в подарок</b><span>Любая картина до ${money(giftMax())}</span></span>
           <span class="ga">${ICON_NEXT}</span></button>`
@@ -930,21 +951,22 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       `<div class="sum"><div><span>Картины, ${rows.length} шт.</span><span>${money(full)}</span></div>
         ${disc ? `<div class="ds"><span>Акция ${esc(pr ? pr.title : '')}</span><span>−${money(disc)}</span></div>` : ''}
         <div class="tot"><span>Итого</span><span>${money(full - disc)}</span></div></div>
-      <button class="buy wide press" id="sendOrder">Отправить заказ менеджеру</button>`;
+      <button class="buy wide press" id="sendOrder">Оформить заказ</button>`;
   }
   function renderCart() {
     const box = $('cartBox'), pr = bundle();
     if (!cart.length) {
-      box.innerHTML = `<div class="empty">${ICON_BAG}<b>Пока пусто</b>Откройте картину и нажмите «В заказ»</div>
+      box.innerHTML = `<div class="empty">${ICON_BAG}<b>Пока пусто</b>Откройте картину и нажмите «В корзину»</div>
         ${pr ? `<button class="hint press" data-act="pick"><b>${esc(pr.title)}</b><div>${esc(pr.text || 'Выберите две картины — третья в подарок')}</div></button>` : ''}
         <button class="buy wide ghost" data-go="catalog">Перейти в каталог</button>`;
       return;
     }
     const rows = cart.map((it, i) => ({ it, i, info: itemInfo(it) })).filter(r => r.info);
+    const B = cartBundle(), giftAt = B && !B.none ? B.gift : -1;
     box.innerHTML = `<div id="cartRows">${rows.map(({ it, i, info }) => `<div class="row" data-i="${i}" style="--i:${i}">
         <button class="th" data-open="${info.p.id}">${info.p.thumb_url ? canvasFor(info.p, it.sel) : ''}</button>
-        <div class="in"><b>${esc(info.p.title)}${it.gift ? '<span class="gtag">ПОДАРОК</span>' : ''}</b><span>${esc([info.t.name, ...info.names].join(' · '))}</span></div>
-        <div class="pr">${it.gift ? `<s>${money(info.price)}</s>${money(0)}` : money(info.price)}</div>
+        <div class="in"><b>${esc(info.p.title)}${i === giftAt ? '<span class="gtag">ПОДАРОК</span>' : ''}</b><span>${esc([info.t.name, ...info.names].join(' · '))}</span></div>
+        <div class="pr">${i === giftAt ? `<s>${money(info.price)}</s>${money(0)}` : money(info.price)}</div>
         <button class="x" data-rm aria-label="Убрать">${ICON_X}</button></div>`).join('')}</div><div id="cartTail">${cartTail()}</div>`;
     observe(box);
   }
@@ -954,7 +976,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       const idx = +rm.closest('.row').dataset.i, it = cart[idx];
       if (!it) return;
       // строка (или вся акция) плавно схлопывается, остальные подъезжают — без перерисовки всего списка
-      const gone = it.promo ? cart.map((c, i) => c.promo ? i : -1).filter(i => i >= 0) : [idx];
+      const gone = [idx], before = JSON.stringify(cartBundle());
       const rows = gone.map(i => $('cartBox').querySelector(`.row[data-i="${i}"]`)).filter(Boolean);
       await Promise.all(rows.map(r => r.animate([
         { opacity: 1, height: r.offsetHeight + 'px', paddingTop: '10px', paddingBottom: '10px' },
@@ -962,9 +984,13 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
         { duration: 320, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' }).finished));
       rows.forEach(r => r.remove());
       cart = cart.filter((_, i) => !gone.includes(i));
-      if (it.promo) toast('Акция убрана из заказа');
+      // убрали картину из выбранного набора — остальные остаются обычными, подарок корзина подберёт сама
+      if (it.promo) cart.forEach(c => { delete c.promo; delete c.gift; });
       saveCart(); updateDot();
       if (!cart.length) return renderCart();
+      // поменялся подарок — перерисовываем список, чтобы метка «ПОДАРОК» встала на нужную картину
+      const nb = cartBundle(), wasGift = before !== 'null' && !JSON.parse(before).none;
+      if (wasGift || (nb && !nb.none)) return renderCart();
       // остальные строки остаются как есть (без перерисовки картинок), только пересчитываем номера и итог
       [...$('cartRows').children].forEach((r, n) => { r.dataset.i = n; });
       $('cartTail').innerHTML = cartTail();
@@ -975,7 +1001,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   async function sendOrder(btn) {
     btn.disabled = true;
     try {
-      const d = await API.order({ init_data: tg ? tg.initData : '', items: cart.map(i => ({ product_id: i.product_id, selection: i.sel, promo: !!i.promo, gift: !!i.gift })) });
+      const d = await API.order({ init_data: tg ? tg.initData : '', items: (() => { const B = cartBundle(), on = B && !B.none;
+        return cart.map((i, n) => ({ product_id: i.product_id, selection: i.sel, promo: !!(on && B.idx.includes(n)), gift: !!(on && B.gift === n) })); })() });
       haptic.ok();
       // сразу в чат с менеджером: сообщение с заказом уже написано
       if (tg) tg.openTelegramLink(d.url);

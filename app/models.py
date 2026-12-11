@@ -41,6 +41,7 @@ class Frame(Base):
     width_cm: Mapped[float] = mapped_column(Float, default=2.0)
     mat_cm: Mapped[float] = mapped_column(Float, default=0.0)        # паспарту
     glass: Mapped[bool] = mapped_column(Boolean, default=False)
+    number: Mapped[int | None] = mapped_column(Integer, nullable=True)  # «Рама 3» в заказе
     sort: Mapped[int] = mapped_column(Integer, default=0)
 
 

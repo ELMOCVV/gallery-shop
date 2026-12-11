@@ -430,3 +430,9 @@ body { padding-bottom: calc(96px + var(--safe-b)); }
 .gcta .gx b { display: block; font: 700 20px/1.1 'Cormorant Garamond', serif; }
 .gcta .gx span { display: block; margin-top: 3px; font-size: 13px; font-weight: 600; opacity: .75; }
 .gcta .ga svg { width: 20px; height: 20px; fill: none; stroke: #1d1509; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+
+/* три картины, но подарком ни одна быть не может (все Премиум) */
+.gnote { margin: 14px 16px 0; padding: 14px 16px; border-radius: 18px; background: rgba(210,173,103,.08); box-shadow: inset 0 0 0 1px rgba(210,173,103,.35); }
+.gnote b { display: block; color: var(--gold); font-weight: 800; font-size: 15px; }
+.gnote span { display: block; margin-top: 4px; font-size: 13.5px; line-height: 1.4; color: var(--text); opacity: .85; }
+.gnote .buy { margin-top: 12px; width: 100%; padding: 12px; font-size: 14.5px; }

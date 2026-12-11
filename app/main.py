@@ -53,6 +53,8 @@ def startup():
         rewatermark_all(db)
     with SessionLocal() as db:
         categories_are_works(db)
+    with SessionLocal() as db:
+        number_frames(db)
 
 
 @app.on_event("startup")
@@ -207,6 +209,17 @@ def work_category(db: Session, title: str) -> int | None:
     return c.id
 
 
+def number_frames(db: Session):
+    """Один раз: рамам — номера по порядку (1, 2, 3…), в заказе пишется «Рама 3»."""
+    if db.get(Setting, "migr_frame_numbers"):
+        return
+    for i, f in enumerate(db.scalars(select(Frame).order_by(Frame.sort, Frame.id)), 1):
+        if not f.number:
+            f.number = i
+    db.add(Setting(key="migr_frame_numbers", value=True))
+    db.commit()
+
+
 def categories_are_works(db: Session):
     """Один раз: категории — это фильмы и сериалы. Картины раскладываем по названию
     («Sopranos №21» → «Sopranos»), жанровые категории, оставшиеся пустыми, убираем."""
@@ -253,7 +266,7 @@ def migrate():
     new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5", "hit": "VARCHAR(10) DEFAULT 'auto'",
                              "tags": "TEXT DEFAULT ''"},
                 "admins": {"token_version": "INTEGER DEFAULT 0"},
-                "frames": {"slice_px": "INTEGER"},
+                "frames": {"slice_px": "INTEGER", "number": "INTEGER"},
                 "categories": {"cover_key": "VARCHAR(300)", "tile": "VARCHAR(8) DEFAULT 'sq'", "cover_product_id": "INTEGER",
                                "cover_x": "FLOAT DEFAULT 0.5", "cover_y": "FLOAT DEFAULT 0.5", "cover_zoom": "FLOAT DEFAULT 1"},
                 "promos": {"kind": "VARCHAR(20) DEFAULT 'banner'"},
@@ -431,7 +444,22 @@ def _price_item(db: Session, types: list, raw: dict):
         raise HTTPException(400, f"{product.title}: {err}")
     return {"product_id": product.id, "title": product.title, "type": ptype["name"], "price": price,
             "options": [[o["name"], v["name"]] for o, v in chosen],
+            # для сообщения менеджеру: размер он знает по картине, рама — по номеру
+            "short": _short_opts(db, chosen),
             "promo": bool(raw.get("promo")), "gift": bool(raw.get("gift"))}
+
+
+def _short_opts(db: Session, chosen: list) -> list[str]:
+    out = []
+    for o, v in chosen:
+        if o.get("kind") == "size":
+            continue
+        if o.get("kind") == "frame" and v.get("frame_id"):
+            fr = db.get(Frame, v["frame_id"])
+            out.append(f"Рама {fr.number}" if fr and fr.number else v["name"])
+        else:
+            out.append(v["name"])
+    return out
 
 
 def _check_bundle(db: Session, items: list):
@@ -478,9 +506,10 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
     cur = settings.get("currency", "грн")
     lines = []
     for n, it in enumerate(items, 1):
-        opts = ", ".join(v for _, v in it["options"])
-        price = f"0 {cur} — подарок по акции" if it["gift"] else f"{it['price']} {cur}"
-        lines.append(f"{n}. {it['title']} (арт. {it['product_id']})\n   {it['type']}{', ' + opts if opts else ''} — {price}")
+        # «1. Sopranos №21 — Премиум, Рама 3 — 3000 грн»: без артикула и размера; тип — только если это не холст
+        parts = ([it["type"]] if not it["type"].lower().startswith("холст") else []) + it["short"]
+        price = "подарок по акции" if it["gift"] else f"{it['price']} {cur}"
+        lines.append(f"{n}. {it['title']}{' — ' + ', '.join(parts) if parts else ''} — {price}")
     total = sum(i["price"] for i in items if not i["gift"])
     if promo:
         lines.append(f"\nАкция «{promo['title']}»: подарок −{sum(i['price'] for i in items if i['gift'])} {cur}")

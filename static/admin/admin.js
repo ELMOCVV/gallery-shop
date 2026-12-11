@@ -800,11 +800,11 @@
   // РАМКИ
   // =====================================================================
   SECTIONS.frames = () => `<div class="head"><h2>Шаблоны рамок</h2></div>
-    <p class="muted" style="margin-top:-8px"><b>Фото рамки (лучший вариант)</b> — PNG настоящей рамки, снятой ровно спереди, с прозрачным окном внутри
+    <p class="muted" style="margin-top:-8px"><b>№</b> — номер рамы: в сообщении менеджеру она так и называется, «Рама 3».<br><b>Фото рамки (лучший вариант)</b> — PNG настоящей рамки, снятой ровно спереди, с прозрачным окном внутри
       (как слой «РАМКА» из PSD). Углы берутся с фото как есть, стороны растягиваются — рамка подходит под любой размер. Толщина определяется сама.<br>
       Текстура-полоса — горизонтальная полоса рамки: вдоль полосы идёт волокно, верхний край — внешний край рамки, нижний — у картины.
       Подойдёт фото стороны настоящей рамки, обрезанное в длинную полосу. Ширина в см задаёт толщину рамки — на маленьких размерах она смотрится толще, как в жизни.</p>
-    <table class="t"><thead><tr><th></th><th>Вид</th><th>Название</th><th>Тип</th><th>Цвет / текстура</th><th>Ширина, см</th><th>Паспарту, см</th><th>Стекло</th><th></th></tr></thead>
+    <table class="t"><thead><tr><th></th><th>Вид</th><th>№</th><th>Название</th><th>Тип</th><th>Цвет / текстура</th><th>Ширина, см</th><th>Паспарту, см</th><th>Стекло</th><th></th></tr></thead>
     <tbody data-sortable="frames">${D.frames.map((f, i) => frameRow(f, i)).join('')}</tbody>
     <tbody>${frameRow({ id: null, name: '', kind: 'color', color: '#1a1a1a', width_cm: 2, mat_cm: 0, glass: false })}</tbody>
     </table>`;
@@ -813,6 +813,7 @@
     return `<tr data-row ${isNew ? '' : `data-id="${f.id}"`}>
       <td>${isNew ? '' : grip(i + 1)}</td>
       <td><div class="frame-prev"><canvas data-fprev="${f.id || 'new'}"></canvas></div></td>
+      <td><input type="number" min="1" data-f="number" data-int value="${f.number ?? ''}" title="Номер рамы — так она называется в заказе: «Рама 3»" style="width:58px"></td>
       <td><input data-f="name" value="${esc(f.name)}" placeholder="${isNew ? 'Новая рамка' : ''}"></td>
       <td><select data-f="kind">${opt('photo', 'Фото рамки (PNG)', f.kind)}${opt('texture', 'Текстура-полоса', f.kind)}${opt('color', 'Цвет', f.kind)}</select></td>
       <td><div class="row" style="flex-wrap:nowrap"><input type="color" data-f="color" value="${esc(f.color || '#1a1a1a')}" style="width:44px;padding:2px">
