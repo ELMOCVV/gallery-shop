@@ -398,6 +398,10 @@ for name in ("app", "admin", "shared"):
 
 @app.get("/media/{key:path}")
 def media(key: str):
+    # чистые исходники картин (…/orig.jpg) лежат рядом с витринными — наружу их не отдаём никому:
+    # на витрину и в админку идёт только версия с водяным знаком
+    if key.rsplit("/", 1)[-1].lower().startswith("orig."):
+        raise HTTPException(404)
     got = storage.get(key)
     if not got:
         raise HTTPException(404)
