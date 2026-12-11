@@ -112,6 +112,8 @@ class Promo(Base):
     kind: Mapped[str] = mapped_column(String(20), default="banner")    # banner — просто баннер | bundle3 — акция 1+1=3
     link_type: Mapped[str] = mapped_column(String(20), default="none")  # none | category | product | url
     link_value: Mapped[str] = mapped_column(String(300), default="")
+    pic1_id: Mapped[int | None] = mapped_column(Integer, nullable=True)   # 1+1=3: картины на плашке (пусто — бестселлеры)
+    pic2_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     starts_at: Mapped[str] = mapped_column(String(10), default="")     # YYYY-MM-DD, пусто = без ограничения
     ends_at: Mapped[str] = mapped_column(String(10), default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

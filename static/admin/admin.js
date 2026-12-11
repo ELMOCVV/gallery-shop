@@ -841,7 +841,7 @@
   // АКЦИИ
   // =====================================================================
   SECTIONS.promos = () => `<div class="head"><h2>Акции и баннеры</h2></div>
-    <p class="muted" style="margin-top:-8px">«Акция 1+1=3» — большая карточка на главной: покупатель выбирает две картины, третью получает в подарок (не дороже самой дешёвой из двух).
+    <p class="muted" style="margin-top:-8px">«Акция 1+1=3» — большая карточка на главной: покупатель выбирает две картины, третью получает в подарок (картина в версии Стандарт, до 1 500 грн). Картины на плашке можно выбрать.
       Работает одна такая акция; дата конца показывается как «Ещё N дней». «Баннер» — простая полоска с текстом под ней.</p>
     <div data-sortable="promos">${D.promos.map((p, i) => promoCard(p, i)).join('')}</div>
     ${promoCard({ id: null, kind: 'banner', title: '', text: '', image_key: '', link_type: 'none', link_value: '', starts_at: '', ends_at: '', is_active: true })}`;
@@ -860,6 +860,7 @@
         <label class="f">Фон (необязательно)<div class="row" style="flex-wrap:nowrap"><span class="sw" data-preview style="border-radius:8px;width:60px;background-size:cover;background-image:url('${p.image_url || ''}')"></span>
           <label class="btn sm sec">Загрузить<input type="file" accept="image/*" data-upload="promo" data-target="image_key" hidden></label>
           <input type="hidden" data-f="image_key" value="${esc(p.image_key || '')}"></div></label>
+        ${p.kind === 'bundle3' ? [1, 2].map(k => `<label class="f">Картина ${k} на плашке<select data-f="pic${k}_id" data-int>${opt('', '— как сейчас: бестселлеры —', p['pic' + k + '_id'])}${D.products.map(x => opt(x.id, x.title, p['pic' + k + '_id'])).join('')}</select></label>`).join('') : ''}
         <label class="f">Начало<input type="date" data-f="starts_at" value="${esc(p.starts_at)}"></label>
         <label class="f">Конец<input type="date" data-f="ends_at" value="${esc(p.ends_at)}"></label>
       </div>

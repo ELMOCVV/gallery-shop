@@ -55,6 +55,8 @@ def startup():
         categories_are_works(db)
     with SessionLocal() as db:
         number_frames(db)
+    with SessionLocal() as db:
+        version_texts_v2(db)
 
 
 @app.on_event("startup")
@@ -209,6 +211,27 @@ def work_category(db: Session, title: str) -> int | None:
     return c.id
 
 
+VERSION_TEXTS = {
+    "стандарт": "Холст на деревянном подрамнике, без рамы. Сразу можно повесить на стену.",
+    "премиум": "Хлопковый холст, печать высокой чёткости, защитный лак и рама на выбор.",
+}
+
+
+def version_texts_v2(db: Session):
+    """Один раз: описания версий одинаковой длины — карточки Стандарт и Премиум симметричны.
+    Дальше тексты правятся в админке (Типы и опции)."""
+    if db.get(Setting, "migr_version_texts_v2"):
+        return
+    # фильтр в Python: SQLite не умеет без учёта регистра для кириллицы
+    for o in [o for o in db.scalars(select(Option)) if o.name.strip().lower().startswith("верси")]:
+        for v in db.scalars(select(OptionValue).where(OptionValue.option_id == o.id)):
+            t = VERSION_TEXTS.get(v.name.strip().lower())
+            if t:
+                v.description = t
+    db.add(Setting(key="migr_version_texts_v2", value=True))
+    db.commit()
+
+
 def number_frames(db: Session):
     """Один раз: рамам — номера по порядку (1, 2, 3…), в заказе пишется «Рама 3»."""
     if db.get(Setting, "migr_frame_numbers"):
@@ -269,7 +292,7 @@ def migrate():
                 "frames": {"slice_px": "INTEGER", "number": "INTEGER"},
                 "categories": {"cover_key": "VARCHAR(300)", "tile": "VARCHAR(8) DEFAULT 'sq'", "cover_product_id": "INTEGER",
                                "cover_x": "FLOAT DEFAULT 0.5", "cover_y": "FLOAT DEFAULT 0.5", "cover_zoom": "FLOAT DEFAULT 1"},
-                "promos": {"kind": "VARCHAR(20) DEFAULT 'banner'"},
+                "promos": {"kind": "VARCHAR(20) DEFAULT 'banner'", "pic1_id": "INTEGER", "pic2_id": "INTEGER"},
                 "orders": {"items": "JSON", "status": "VARCHAR(12) DEFAULT 'new'", "status_at": "TIMESTAMP", "note": "TEXT DEFAULT ''"}}
     insp = inspect(engine)
     with engine.begin() as conn:

@@ -159,7 +159,9 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function renderDeal() {
     const pr = bundle();
     if (!pr) { $('deal').innerHTML = ''; return; }
-    const pool = [...S.data.hits.map(prod), ...S.data.products].filter(p => p && p.thumb_url && p.min_price);
+    // картины на плашке — выбранные в админке; не выбраны — бестселлеры
+    const fixed = [pr.pic1_id, pr.pic2_id].map(prod).filter(p => p && p.thumb_url);
+    const pool = [...fixed, ...S.data.hits.map(prod), ...S.data.products].filter(p => p && p.thumb_url && p.min_price);
     const two = [...new Set(pool)].slice(0, 2);
     const left = daysLeft(pr.ends_at);
     $('deal').innerHTML = `<div class="deal press" id="dealCard" data-in>

@@ -226,7 +226,7 @@ tr.dragging td { background: #fff8ea; }
 .sh.sq { width: 10px; height: 10px; } .sh.wide { width: 18px; height: 10px; } .sh.tall { width: 10px; height: 18px; } .sh.big { width: 16px; height: 16px; }
 /* «телефон» с плитками — те же размеры, что на главной */
 .phone { background: #0f0e0d; border-radius: 30px; padding: 18px 16px 20px; width: 376px; box-shadow: 0 14px 40px rgba(0,0,0,.25); }
-.ph-h { font: 700 26px/1 'Cormorant Garamond', Georgia, serif; color: #f3ede2; margin: 2px 2px 12px; }
+.ph-h { font: 800 20px/1.2 Manrope, system-ui, sans-serif; color: #f3ede2; margin: 2px 2px 12px; }
 .pbento { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 156px; grid-auto-flow: row dense; gap: 12px; }
 .ptile { position: relative; border-radius: 30px; overflow: hidden; background: #221e1a; color: #fff;
   box-shadow: 0 14px 30px rgba(0,0,0,.45), inset 0 0 0 1px rgba(255,255,255,.16); }
@@ -238,9 +238,9 @@ tr.dragging td { background: #fff8ea; }
 .ptile .pcnt { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 700;
   background: rgba(255,255,255,.18); box-shadow: inset 0 0 0 1px rgba(255,255,255,.3); }
 .ptile .plb { position: absolute; left: 16px; right: 16px; bottom: 14px; }
-.ptile .plb b { display: block; font: 700 27px/1 'Cormorant Garamond', Georgia, serif; text-shadow: 0 2px 12px rgba(0,0,0,.5); }
-.ptile.tall .plb b, .ptile.big .plb b { font-size: 34px; }
-.ptile.long .plb b { font-size: 23px; line-height: 1.02; } .ptile.tall.long .plb b { font-size: 29px; } .ptile.big.long .plb b { font-size: 32px; }
+.ptile .plb b { display: block; font: 800 20px/1.15 Manrope, system-ui, sans-serif; letter-spacing: -.01em; text-shadow: 0 2px 12px rgba(0,0,0,.5); }
+.ptile.tall .plb b, .ptile.big .plb b { font-size: 24px; }
+.ptile.long .plb b { font-size: 18px; } .ptile.tall.long .plb b { font-size: 21px; } .ptile.big.long .plb b { font-size: 24px; }
 .ptile.wall { background: radial-gradient(ellipse 80% 70% at 50% 35%, #efe9de, #d6cdbd); }
 /* редактор обложки */
 .cover-ed { display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: start; }
