@@ -148,7 +148,6 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   // ---------- главная ----------
   function renderHome() {
     renderDeal(); renderBanners(); renderHits(); renderBento();
-    $('allCount').textContent = `${S.data.products.length} ${plural(S.data.products.length, 'работа', 'работы', 'работ')} ›`;
     observe($('v-home'));
     reveal();
   }
@@ -167,7 +166,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       <div class="duo">${two.map((p, i) => `<div class="p p${i + 1}">${canvasFor(p)}</div>`).join('')}${two.length ? '<div class="gift-tag">ПОДАРОК</div>' : ''}</div>
       <div class="t">${left ? `<div class="timer"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>${left}</div>` : ''}
         <div class="big11">${esc(pr.title || '1+1=3')}</div><div class="sub">${esc(pr.text || 'Выберите две картины — третья в подарок')}</div>
-        <button class="go">Выбрать две</button></div></div>`;
+        <button class="go">Выбрать</button></div></div>`;
   }
   function renderBanners() {
     const hidden = store.get(PROMO_KEY) || [];
@@ -656,8 +655,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     }
     if (S.mode === 'gift') { closeSheet('product'); return finishBundle(item); }
     cart.push(item); saveCart(); updateDot(true); haptic.ok();
-    closeSheet('product');
-    toast(`«${S.product.title}» в корзине`);
+    closeSheet('product');   // без всплывающего окна: точка на «Корзине» и так показывает, что картина добавлена
   };
 
   // ---------- акция 1+1=3 ----------
@@ -875,7 +873,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if (mode === 'reveal') {
       const p = prod(item.product_id), t = typeOf(p), aspect = giftAspect(t, p, item.sel);
       g.dataset.mode = 'reveal';
-      giftText('', p.title, 'в подарок', 'Перейти в корзину', 'Все три картины отложены для вас');
+      giftText('В ПОДАРОК', p.title, '', 'Перейти в корзину');   // акцент на подарке, название — мельче под ним
       giftStage(aspect);
       g.className = 'gift-ov on swap';
       drawPackage($('gEmpty'), aspect);
@@ -892,7 +890,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       return;
     }
     g.dataset.mode = 'invite';
-    giftText('ПОДАРОК', 'Третья картина — за наш счёт', '', 'Выбрать картину');
+    giftText('ПОДАРОК', 'Третья картина бесплатно', '', 'Выбрать картину');
     giftStage(4 / 5);
     g.className = 'gift-ov on';
     drawPackage($('gEmpty'), 4 / 5);
@@ -944,7 +942,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
           <button class="buy press" data-act="gift">Выбрать подарок</button></div>`
       : paid.length === 2
       ? `<button class="gcta press" data-act="gift"><span class="gi">${ICON_GIFT}</span>
-          <span class="gx"><b>Поздравляем! Третья картина — в подарок</b><span>Любая картина до ${money(giftMax())}</span></span>
+          <span class="gx"><b>Третья картина в подарок</b><em>до ${money(giftMax())}</em></span>
           <span class="ga">${ICON_NEXT}</span></button>`
       : `<button class="hint press" data-act="pick"><b>${esc(pr.title)}</b><div>${esc(pr.text || 'Выберите две картины — третья в подарок')}</div></button>`;
     return promoBlock +

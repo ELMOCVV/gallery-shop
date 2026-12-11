@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Макет главной</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="../app.css">
+<style>
+  body { padding-bottom: 40px; }
+  .hello { padding: 8px 18px 4px; }
+  .hello small { display: block; font-size: 11px; letter-spacing: .22em; text-transform: uppercase; color: var(--gold); font-weight: 700; }
+  .hello h1 { margin: 6px 0 6px; font: 700 34px/1.02 'Cormorant Garamond', serif; letter-spacing: .005em; }
+  .hello p { margin: 0; color: var(--muted); font-size: 14px; }
+  .search { margin: 14px 16px 14px; height: 44px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--line);
+    display: flex; align-items: center; gap: 10px; padding: 0 14px; color: var(--muted); font-size: 14px; }
+  .search svg { width: 18px; height: 18px; }
+  .sec { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 18px 10px; }
+  .sec h2 { margin: 0; font: 700 25px/1 'Cormorant Garamond', serif; }
+  .sec a { color: var(--gold); font-size: 13px; font-weight: 600; }
+  .label { position: fixed; top: 8px; right: 8px; z-index: 99; background: #fff; color: #000; font: 700 12px Manrope; padding: 4px 8px; border-radius: 6px; display: none; }
+
+  /* ---------- A: залы ---------- */
+  .halls { display: grid; gap: 14px; padding: 0 16px; }
+  .hall { border-radius: 22px; overflow: hidden; background: var(--card); position: relative; }
+  .hall .wall { position: relative; height: 196px; overflow: hidden; }
+  .hall .wall::before { content: ""; position: absolute; inset: 0;
+    background: radial-gradient(ellipse 30% 70% at 50% -8%, rgba(255,240,215,.30), transparent 70%),
+                radial-gradient(ellipse 22% 60% at 20% -10%, rgba(255,240,215,.20), transparent 70%),
+                radial-gradient(ellipse 22% 60% at 80% -10%, rgba(255,240,215,.20), transparent 70%); }
+  .hall .wall::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 14px; background: rgba(0,0,0,.22); box-shadow: 0 -1px 0 rgba(255,255,255,.05); }
+  .hall canvas { position: absolute; }
+  .hall .foot { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 14px; }
+  .hall .foot b { font: 700 24px/1 'Cormorant Garamond', serif; display: block; }
+  .hall .foot span { color: var(--muted); font-size: 13px; }
+  .arrow { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--gold2); color: var(--gold); display: grid; place-items: center; flex: none; }
+  .arrow svg { width: 18px; height: 18px; }
+  .hall .no { position: absolute; top: 12px; left: 14px; font-size: 10px; letter-spacing: .2em; color: rgba(255,255,255,.55); font-weight: 700; z-index: 2; }
+
+  /* ---------- B: стопки ---------- */
+  .stacks { display: flex; gap: 14px; overflow-x: auto; padding: 0 16px 6px; scrollbar-width: none; }
+  .stack { flex: none; width: 250px; border-radius: 24px; background: var(--card); padding: 0 0 16px; }
+  .stack .pile { position: relative; height: 250px; }
+  .stack .pile canvas { position: absolute; left: 50%; top: 50%; width: 170px; height: 200px; margin: -100px 0 0 -85px; }
+  .stack .pile canvas:nth-child(1) { transform: translateX(-36px) rotate(-10deg); }
+  .stack .pile canvas:nth-child(2) { transform: translateX(36px) rotate(8deg); }
+  .stack .pile canvas:nth-child(3) { transform: translateY(-4px); }
+  .stack b { display: block; padding: 0 18px; font: 700 25px/1 'Cormorant Garamond', serif; }
+  .stack span { display: block; padding: 5px 18px 0; color: var(--muted); font-size: 13px; }
+  .dots { display: flex; justify-content: center; gap: 6px; padding: 10px 0 0; }
+  .dots i { width: 6px; height: 6px; border-radius: 3px; background: var(--line); }
+  .dots i.on { width: 18px; background: var(--gold); }
+
+  /* ---------- C: билеты ---------- */
+  .tickets { display: grid; gap: 12px; padding: 0 16px; }
+  .ticket { position: relative; height: 124px; display: flex; border-radius: 16px; overflow: hidden;
+    --cut: 74%;
+    -webkit-mask: radial-gradient(circle 11px at var(--cut) 0, #0000 98%, #000) top/100% 51% no-repeat,
+                  radial-gradient(circle 11px at var(--cut) 100%, #0000 98%, #000) bottom/100% 51% no-repeat; }
+  .ticket .main { width: var(--cut); position: relative; background-size: cover; background-position: center; padding: 16px 16px; display: flex; flex-direction: column; justify-content: flex-end; }
+  .ticket .main::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,6,5,.92) 0%, rgba(8,6,5,.55) 55%, rgba(8,6,5,.1) 100%); }
+  .ticket .main > * { position: relative; }
+  .ticket .main small { font: 500 11px Oswald; letter-spacing: .24em; color: var(--gold); }
+  .ticket .main b { font: 600 34px/1 Oswald; letter-spacing: .04em; text-transform: uppercase; margin-top: 4px; }
+  .ticket .main i { font-style: normal; font-size: 12px; color: rgba(255,255,255,.7); margin-top: 6px; }
+  .ticket .stub { flex: 1; background: #efe5cf; color: #2a2116; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border-left: 2px dashed rgba(42,33,22,.35); position: relative; }
+  .ticket .stub small { font: 500 10px Oswald; letter-spacing: .22em; opacity: .7; }
+  .ticket .stub b { font: 600 40px/1 Oswald; margin: 2px 0; }
+  .ticket .stub .bar { width: 54px; height: 12px; margin-top: 6px; background: repeating-linear-gradient(90deg, #2a2116 0 2px, transparent 2px 4px, #2a2116 4px 5px, transparent 5px 8px); opacity: .7; }
+
+
+  /* ---------- D: истории + афиша + ряды ---------- */
+  .stories { display: flex; gap: 14px; overflow-x: auto; padding: 6px 16px 14px; scrollbar-width: none; }
+  .story { flex: none; width: 72px; text-align: center; font-size: 12px; font-weight: 600; }
+  .story .ring { width: 72px; height: 72px; border-radius: 50%; padding: 2.5px; background: conic-gradient(from 200deg, #f3d9a0, #c99a4a, #7a5a22, #f3d9a0); }
+  .story .ring div { width: 100%; height: 100%; border-radius: 50%; border: 2.5px solid var(--bg); background-size: cover; background-position: center; }
+  .story span { display: block; margin-top: 6px; }
+  .hero { margin: 0 16px; height: 460px; border-radius: 26px; position: relative; overflow: hidden; background: #1a1714; }
+  .hero canvas { position: absolute; left: 0; top: 0; width: 100%; height: 330px; }
+  .hero .wallbg { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 55% at 50% 30%, #3b3029, #16120f 80%); }
+  .hero .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 18px 18px; }
+  .hero .cap small { font-size: 11px; letter-spacing: .22em; color: var(--gold); font-weight: 700; }
+  .hero .cap b { display: block; font: 700 32px/1.02 'Cormorant Garamond', serif; margin: 6px 0 4px; }
+  .hero .cap span { color: var(--muted); font-size: 13px; }
+  .hero .cta { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+  .pill { height: 44px; padding: 0 22px; border-radius: 999px; background: var(--gold); color: #1a1408; font-weight: 700; display: inline-grid; place-items: center; font-size: 14px; }
+  .hero .pdots { display: flex; gap: 5px; } .hero .pdots i { width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.3); } .hero .pdots i.on { width: 18px; background: #fff; }
+  .row .hits .card { width: 140px; }
+  .sec .more { display: flex; align-items: center; color: var(--gold); font-size: 13px; font-weight: 600; } .sec .more svg { width: 16px; height: 16px; }
+
+  /* ---------- E: подборки как журнальные обложки ---------- */
+  .covers { display: grid; gap: 16px; padding: 0 16px; }
+  .cover { height: 440px; border-radius: 28px; overflow: hidden; position: relative; background-size: cover; background-position: center; }
+  .cover::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.55) 0%, rgba(0,0,0,0) 38%, rgba(0,0,0,0) 55%, rgba(0,0,0,.6) 100%); }
+  .cover .tt { position: absolute; left: 20px; right: 20px; top: 20px; }
+  .cover .tt small { font-size: 11px; letter-spacing: .22em; font-weight: 700; color: rgba(255,255,255,.8); }
+  .cover .tt b { display: block; font: 700 46px/.95 'Cormorant Garamond', serif; margin-top: 6px; color: #fff; }
+  .cover .tt span { display: block; margin-top: 8px; font-size: 14px; color: rgba(255,255,255,.85); max-width: 230px; }
+  .glass { position: absolute; left: 12px; right: 12px; bottom: 12px; height: 72px; border-radius: 20px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    background: rgba(30,26,22,.45); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4); border: 1px solid rgba(255,255,255,.12); }
+  .glass .mini { width: 48px; height: 48px; border-radius: 12px; background-size: cover; background-position: center; flex: none; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+  .glass .txt { flex: 1; min-width: 0; font-size: 13px; line-height: 1.25; } .glass .txt b { display: block; font-size: 14px; }
+  .glass .open { height: 34px; padding: 0 16px; border-radius: 999px; background: #fff; color: #111; font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+
+  /* ---------- F: бенто-плитки ---------- */
+  .bento { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 150px; gap: 10px; padding: 0 16px; }
+  .tile { border-radius: 22px; overflow: hidden; position: relative; background-size: cover; background-position: center; }
+  .tile::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,.72) 100%); }
+  .tile.big { grid-row: span 2; } .tile.wide { grid-column: span 2; }
+  .tile .nm { position: absolute; left: 14px; bottom: 12px; right: 14px; }
+  .tile .nm b { display: block; font: 700 26px/1 'Cormorant Garamond', serif; color: #fff; }
+  .tile.big .nm b { font-size: 32px; }
+  .tile .nm span { font-size: 12px; color: rgba(255,255,255,.8); }
+  .tile .cnt { position: absolute; top: 10px; right: 10px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 700; display: grid; place-items: center;
+    background: rgba(20,18,16,.45); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); color: #fff; border: 1px solid rgba(255,255,255,.15); }
+  .tile.gold { background: linear-gradient(135deg, #3a2a10, #8a6528 60%, #d2ad67); }
+  .tile.gold::before { display: none; }
+  .tile.gold .nm b { color: #fff7e8; }
+  .tile.wall { background: radial-gradient(ellipse 80% 70% at 50% 35%, #efe9de, #d9d1c3); }
+  .tile.wall::before { background: linear-gradient(180deg, rgba(0,0,0,0) 55%, rgba(0,0,0,.55) 100%); }
+  .tile.wall canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+
+
+  /* ---------- G: D, переставленный по маркетингу ---------- */
+  .offer { margin: 4px 16px 0; border-radius: 22px; overflow: hidden; position: relative; height: 172px;
+    background: linear-gradient(120deg, #2a1d0a 0%, #6d4f1d 55%, #c99a4a 100%); }
+  .offer canvas { position: absolute; top: 0; height: 100%; }
+  .offer .txt { position: absolute; left: 16px; top: 16px; bottom: 16px; width: 54%; display: flex; flex-direction: column; }
+  .offer .tag { align-self: flex-start; height: 24px; padding: 0 10px; border-radius: 999px; background: rgba(0,0,0,.35); color: #ffe7b8; font-size: 11px; font-weight: 700; letter-spacing: .06em; display: grid; place-items: center; }
+  .offer b { font: 600 38px/1 Oswald; letter-spacing: .02em; color: #fff7e8; margin-top: 10px; }
+  .offer span { font-size: 13px; color: rgba(255,247,232,.85); margin-top: 4px; }
+  .offer .go { margin-top: auto; align-self: flex-start; height: 34px; padding: 0 16px; border-radius: 999px; background: #fff7e8; color: #2a1d0a; font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+  .top10 { display: flex; gap: 6px; overflow-x: auto; padding: 0 16px; scrollbar-width: none; }
+  .top10 .it { flex: none; position: relative; padding-left: 40px; }
+  .top10 .n { position: absolute; left: 0; top: 52px; font: 700 112px/1 Oswald; color: var(--bg); -webkit-text-stroke: 2px var(--gold2); z-index: 0; }
+  .top10 .card { width: 146px; position: relative; z-index: 1; }
+  .hot { position: absolute; top: 8px; left: 8px; height: 22px; padding: 0 8px; border-radius: 999px; background: #e0483a; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; z-index: 2; }
+  .sold { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .trust { margin: 22px 16px 0; border-radius: 20px; background: var(--card); padding: 16px; display: grid; gap: 12px; }
+  .trust h3 { margin: 0; font: 700 22px/1 'Cormorant Garamond', serif; }
+  .trust .s { display: flex; gap: 12px; align-items: center; font-size: 13px; color: var(--muted); }
+  .trust .s i { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--gold2); color: var(--gold); font-style: normal; font-weight: 700; display: grid; place-items: center; flex: none; }
+  .trust .s b { color: var(--text); display: block; font-size: 14px; }
+
+
+  .hello.sm { padding: 4px 18px 12px; }
+  .hello.sm h1 { font-size: 28px; margin: 4px 0 0; }
+
+  /* ---------- хиты ---------- */
+  .hits { display: flex; gap: 12px; overflow-x: auto; padding: 0 16px; scrollbar-width: none; }
+  .hits .card { width: 150px; flex: none; }
+  .allbtn { margin: 20px 16px 0; height: 52px; border-radius: 16px; border: 1px solid var(--gold2); color: var(--gold); display: grid; place-items: center; font-weight: 700; font-size: 15px; }
+
+  /* ---------- заставка ---------- */
+  .splash { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    background: radial-gradient(ellipse 70% 45% at 50% 44%, #2a2118 0%, var(--bg) 70%); }
+  .splash img { width: 108px; height: 108px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(210,173,103,.7), 0 0 60px rgba(210,173,103,.25), 0 10px 30px rgba(0,0,0,.6); }
+  .splash b { margin-top: 26px; font: 700 38px/1 'Cormorant Garamond', serif; color: var(--gold); letter-spacing: .02em; }
+  .splash span { margin-top: 10px; color: var(--muted); font-size: 13px; letter-spacing: .24em; text-transform: uppercase; }
+  .splash .ld { position: absolute; bottom: 70px; width: 64px; height: 2px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .splash .ld::after { content: ""; display: block; width: 45%; height: 100%; background: var(--gold); }
+
+  /* ---------- внутри зала ---------- */
+  .back { display: flex; align-items: center; gap: 6px; color: var(--gold); font-weight: 600; font-size: 14px; }
+  .back svg { width: 20px; height: 20px; }
+  .cathead { padding: 2px 18px 12px; }
+  .cathead h1 { margin: 0; font: 700 36px/1 'Cormorant Garamond', serif; }
+  .cathead p { margin: 6px 0 0; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="label" id="lbl"></div>
+<div id="root"></div>
+<script src="../../shared/render.js"></script>
+<script>
+const V = new URLSearchParams(location.search).get('v') || 'A';
+const ART = n => `art/${n}.jpg`;
+const CATS = [
+  { name: 'Фильмы',  count: 24, subs: 'Криминал · Спорт · Драма', art: ['ring', 'noir', 'city'],      wall: ['#4a3d33', '#2f2620'] },
+  { name: 'Сериалы', count: 18, subs: 'Драма · Детектив',          art: ['lighthouse', 'forest', 'dune'], wall: ['#2c3d37', '#1c2824'] },
+  { name: 'Постеры', count: 31, subs: 'В рамке под стеклом',       art: ['road', 'neon', 'planet'],    wall: ['#46292d', '#2b191c'] },
+  { name: 'Новинки', count: 9,  subs: 'Добавлены на этой неделе',  art: ['mountains', 'sunset', 'rain'], wall: ['#2c3245', '#1b1f2c'] },
+];
+const HITS = [['noir', 'Нуар. Человек в шляпе', 1500], ['neon', 'Ретро-волна', 1800], ['planet', 'Кольца Сатурна', 1500], ['forest', 'Лунный лес', 2200]];
+const TITLE = {ring:'Ринг',noir:'Нуар. Человек в шляпе',city:'Ночной город',road:'Дорога в ночь',neon:'Ретро-волна',planet:'Кольца Сатурна',lighthouse:'Маяк',rain:'Дождь',forest:'Лунный лес',dune:'Красные дюны',ocean:'Океан',sunset:'Закат над морем',mountains:'Туман в горах'};
+const ICON_ARROW = '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+let FR = {};
+
+function header(extraLeft) {
+  return `<header class="top"><div class="brand">${extraLeft || `<img class="avatar" src="../avatar.jpg"><div><div class="brand-name">Woopikse Gallery</div></div>`}</div>
+  <div class="top-actions"><button class="icon-btn"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+  <button class="icon-btn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button></div></header>`;
+}
+function hello() {
+  return `<div class="hello"><small>Добрый день</small><h1>Картины по фильмам,<br>которые вы любите</h1>
+    <p>На холсте или в раме — выберите зал.</p></div>
+    <div class="promo"><b>Акция 1+1</b><span>Вторая картина — в подарок</span><button class="x">✕</button></div>`;
+}
+function hits() {
+  return `<div class="sec"><h2>Хиты</h2><a>Все</a></div><div class="hits">${HITS.map(h =>
+    `<div class="card"><div class="pic"><canvas data-art="${h[0]}" data-frame="${h[0] === 'neon' ? 'black' : ''}" data-size="40x50" data-thumb="1"></canvas></div>
+     <div class="t">${h[1]}</div><div class="p">от ${h[2].toLocaleString('ru')} ₴</div></div>`).join('')}</div>
+    <div class="allbtn">Смотреть все картины</div>`;
+}
+// холст: data-art, data-frame (gold|black|''), data-size
+function cv(art, frame, size, style = '') { return `<canvas data-art="${art}" data-frame="${frame}" data-size="${size}" style="${style}"></canvas>`; }
+
+const views = {
+  A() {
+    return header() + hello() + `<div class="sec"><h2>Залы галереи</h2></div><div class="halls">` +
+      CATS.map((c, i) => `<div class="hall"><div class="wall" style="background:linear-gradient(180deg,${c.wall[0]},${c.wall[1]})">
+        <div class="no">ЗАЛ ${i + 1}</div>
+        ${cv(c.art[0], '', '40x50', 'left:4%;top:30px;width:30%;height:150px')}
+        ${cv(c.art[1], 'gold', '50x60', 'left:30%;top:6px;width:40%;height:186px')}
+        ${cv(c.art[2], 'black', '40x50', 'left:66%;top:30px;width:30%;height:150px')}
+      </div><div class="foot"><div><b>${c.name}</b><span>${c.count} картины · ${c.subs}</span></div><div class="arrow">${ICON_ARROW}</div></div></div>`).join('') +
+      `</div>` + hits();
+  },
+  B() {
+    return header() + hello() + `<div class="sec"><h2>Коллекции</h2><a>Листайте →</a></div><div class="stacks">` +
+      CATS.map(c => `<div class="stack"><div class="pile">${cv(c.art[0], '', '40x50')}${cv(c.art[2], 'black', '40x50')}${cv(c.art[1], 'gold', '40x50')}</div>
+        <b>${c.name}</b><span>${c.count} картины · ${c.subs}</span></div>`).join('') +
+      `</div><div class="dots"><i class="on"></i><i></i><i></i><i></i></div>` + hits();
+  },
+  C() {
+    return header() + hello() + `<div class="sec"><h2>Сеансы</h2></div><div class="tickets">` +
+      CATS.map((c, i) => `<div class="ticket"><div class="main" style="background-image:url(${ART(c.art[1])})">
+        <small>ЗАЛ ${i + 1}</small><b>${c.name}</b><i>${c.subs}</i></div>
+        <div class="stub"><small>РЯД</small><b>${c.count}</b><small>КАРТИН</small><div class="bar"></div></div></div>`).join('') +
+      `</div>` + hits();
+  },
+
+  D() {
+    const st = [['Фильмы','ring'],['Сериалы','forest'],['Постеры','neon'],['Новинки','sunset'],['Акции','planet'],['Пейзажи','mountains']];
+    const row = (name, arts, fr) => `<div class="row"><div class="sec"><h2>${name}</h2><div class="more">Все ${ICON_ARROW}</div></div><div class="hits">${arts.map((a, i) =>
+      `<div class="card"><div class="pic"><canvas data-art="${a}" data-frame="${fr[i % fr.length]}" data-size="40x50" data-thumb="1"></canvas></div><div class="t">${TITLE[a]}</div><div class="p">от 1 500 ₴</div></div>`).join('')}</div></div>`;
+    return header() + `<div class="stories">${st.map(x => `<div class="story"><div class="ring"><div style="background-image:url(${ART(x[1])})"></div></div><span>${x[0]}</span></div>`).join('')}</div>
+      <div class="hero"><div class="wallbg"></div>${cv('noir', 'gold', '50x70', '')}
+        <div class="cap"><small>КАРТИНА НЕДЕЛИ</small><b>Нуар. Человек в шляпе</b><span>Холст или багет · от 1 500 ₴</span>
+        <div class="cta"><div class="pill">Выбрать размер</div><div class="pdots"><i class="on"></i><i></i><i></i><i></i></div></div></div></div>` +
+      row('Фильмы', ['ring', 'city', 'road', 'noir'], ['', 'black', 'gold']) + row('Постеры', ['neon', 'planet', 'lighthouse', 'rain'], ['black']) + row('Сериалы', ['forest', 'dune', 'ocean', 'sunset'], ['gold', '', 'black']);
+  },
+  E() {
+    return header() + hello() + `<div class="sec"><h2>Залы</h2></div><div class="covers">` + CATS.map((c, i) =>
+      `<div class="cover" style="background-image:url(${ART(c.art[1])})"><div class="tt"><small>ЗАЛ ${i + 1} · ${c.count} КАРТИНЫ</small><b>${c.name}</b><span>${c.subs}</span></div>
+        <div class="glass"><div class="mini" style="background-image:url(${ART(c.art[0])})"></div><div class="mini" style="background-image:url(${ART(c.art[2])})"></div>
+        <div class="txt"><b>+${c.count - 2}</b>картин внутри</div><div class="open">Открыть</div></div></div>`).join('') + `</div>` + hits();
+  },
+  F() {
+    const t = (c, cls, i) => `<div class="tile ${cls}" style="background-image:url(${ART(c.art[1])})"><div class="cnt">${c.count}</div><div class="nm"><b>${c.name}</b><span>${c.subs}</span></div></div>`;
+    return header() + hello() + `<div class="sec"><h2>Категории</h2></div><div class="bento">` +
+      t(CATS[0], 'big') + t(CATS[1], '') + t(CATS[2], '') +
+      `<div class="tile wall wide">${cv('sunset', 'gold', '70x50', 'left:8%;width:58%;height:74%;top:4%')}${cv('city', 'black', '40x50', 'left:58%;width:36%;height:74%;top:4%')}<div class="cnt">${CATS[3].count}</div><div class="nm"><b>Новинки</b><span>Добавлены на этой неделе</span></div></div>` +
+      `<div class="tile gold"><div class="nm"><b>Все картины</b><span>82 работы</span></div></div>` +
+      `<div class="tile" style="background-image:url(${ART('planet')})"><div class="cnt">1+1</div><div class="nm"><b>Акции</b><span>Вторая в подарок</span></div></div>` +
+      `</div>` + hits();
+  },
+
+  G() {
+    const st = [['Хиты','noir'],['Фильмы','ring'],['Сериалы','forest'],['Постеры','neon'],['Новинки','sunset'],['Пейзажи','mountains']];
+    const row = (name, arts, fr) => `<div class="row"><div class="sec"><h2>${name}</h2><div class="more">Все ${ICON_ARROW}</div></div><div class="hits">${arts.map((a, i) =>
+      `<div class="card"><div class="pic"><canvas data-art="${a}" data-frame="${fr[i % fr.length]}" data-size="40x50" data-thumb="1"></canvas></div><div class="t">${TITLE[a]}</div><div class="p">от 1 500 ₴</div></div>`).join('')}</div></div>`;
+    const top = [['noir', 'gold', 34], ['neon', 'black', 27], ['forest', '', 21], ['planet', 'black', 18]];
+    return header() + `<div class="stories">${st.map(x => `<div class="story"><div class="ring"><div style="background-image:url(${ART(x[1])})"></div></div><span>${x[0]}</span></div>`).join('')}</div>
+      <div class="offer">${cv('sunset', 'gold', '40x50', 'right:-6px;width:46%')}
+        <div class="txt"><div class="tag">ДО 31 ДЕКАБРЯ</div><b>1 + 1</b><span>Вторая картина — в подарок</span><div class="go">Выбрать картины</div></div></div>
+      <div class="sec"><h2>Хиты продаж</h2><div class="more">Все ${ICON_ARROW}</div></div>
+      <div class="top10">${top.map((t, i) => `<div class="it"><div class="n">${i + 1}</div><div class="card"><div class="pic">${i < 2 ? '<div class="hot">ХИТ</div>' : ''}<canvas data-art="${t[0]}" data-frame="${t[1]}" data-size="40x50" data-thumb="1"></canvas></div>
+        <div class="t">${TITLE[t[0]]}</div><div class="p">от 1 500 ₴</div><div class="sold">Заказали ${t[2]} раз</div></div></div>`).join('')}</div>` +
+      row('Новинки', ['sunset', 'mountains', 'rain', 'ocean'], ['gold', '', 'black']) +
+      row('Фильмы', ['ring', 'city', 'road', 'noir'], ['', 'black', 'gold']) +
+      row('Постеры', ['neon', 'planet', 'lighthouse', 'rain'], ['black']) +
+      `<div class="trust"><h3>Как заказать</h3>
+        <div class="s"><i>1</i><div><b>Выберите картину и размер</b>Превью покажет, как она будет выглядеть</div></div>
+        <div class="s"><i>2</i><div><b>Напишите менеджеру</b>Заказ уже сформирован — просто отправьте</div></div>
+        <div class="s"><i>3</i><div><b>Получите на Новой почте</b>Оплата при получении или на карту</div></div></div>`;
+  },
+
+  H() {
+    const t = (c, cls) => `<div class="tile ${cls}" style="background-image:url(${ART(c.art[1])})"><div class="cnt">${c.count}</div><div class="nm"><b>${c.name}</b><span>${c.subs}</span></div></div>`;
+    const top = [['noir', 'gold', 34], ['neon', 'black', 27], ['forest', '', 21], ['planet', 'black', 18]];
+    return header() + `<div class="hello sm"><small>Добрый день</small><h1>Картины по фильмам, которые вы любите</h1></div>
+      <div class="offer">${cv('sunset', 'gold', '40x50', 'right:-6px;width:46%')}
+        <div class="txt"><div class="tag">ДО 31 ДЕКАБРЯ</div><b>1 + 1</b><span>Вторая картина — в подарок</span><div class="go">Выбрать картины</div></div></div>
+      <div class="sec"><h2>Хиты продаж</h2><div class="more">Все ${ICON_ARROW}</div></div>
+      <div class="top10">${top.map((x, i) => `<div class="it"><div class="n">${i + 1}</div><div class="card"><div class="pic">${i < 2 ? '<div class="hot">ХИТ</div>' : ''}<canvas data-art="${x[0]}" data-frame="${x[1]}" data-size="40x50" data-thumb="1"></canvas></div>
+        <div class="t">${TITLE[x[0]]}</div><div class="p">от 1 500 ₴</div><div class="sold">Заказали ${x[2]} раз</div></div></div>`).join('')}</div>
+      <div class="sec"><h2>Категории</h2></div><div class="bento">` +
+      t(CATS[0], 'big') + t(CATS[1], '') + t(CATS[2], '') +
+      `<div class="tile wall wide">${cv('sunset', 'gold', '70x50', 'left:8%;width:58%;height:74%;top:4%')}${cv('city', 'black', '40x50', 'left:58%;width:36%;height:74%;top:4%')}<div class="cnt">${CATS[3].count}</div><div class="nm"><b>Новинки</b><span>Добавлены на этой неделе</span></div></div>` +
+      `</div><div style="padding:10px 16px 0"><div class="tile gold" style="height:92px"><div class="cnt">82</div><div class="nm"><b>Все картины</b><span>Весь каталог с фильтрами</span></div></div></div>
+      <div class="trust"><h3>Как заказать</h3>
+        <div class="s"><i>1</i><div><b>Выберите картину и размер</b>Превью покажет, как она будет выглядеть</div></div>
+        <div class="s"><i>2</i><div><b>Напишите менеджеру</b>Заказ уже сформирован — просто отправьте</div></div>
+        <div class="s"><i>3</i><div><b>Получите на Новой почте</b>Оплата при получении или на карту</div></div></div>`;
+  },
+  splash() {
+    return `<div class="splash"><img src="../avatar.jpg"><b>Woopikse Gallery</b><span>Картины по фильмам</span><div class="ld"></div></div>`;
+  },
+  cat() {
+    const arts = ['ring', 'noir', 'city', 'road', 'sunset', 'rain'];
+    const titles = ['Ринг', 'Нуар. Человек в шляпе', 'Ночной город', 'Дорога в ночь', 'Закат над морем', 'Дождь'];
+    return header(`<div class="back"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>Залы</div>`) +
+      `<div class="cathead"><h1>Фильмы</h1><p>24 картины</p></div>
+      <div class="chips"><button class="chip on">Все</button><button class="chip">Криминал</button><button class="chip">Спорт</button><button class="chip">Драма</button></div>
+      <div class="grid">${arts.map((a, i) => `<div class="card"><div class="pic">${cv(a, i % 3 === 1 ? 'black' : '', '40x50').replace('<canvas', '<canvas data-thumb="1"')}</div>
+        <div class="t">${titles[i]}</div><div class="p">от 1 500 ₴</div></div>`).join('')}</div>`;
+  },
+};
+
+(async () => {
+  document.getElementById('root').innerHTML = views[V]();
+  const cat = await (await fetch('/api/catalog')).json();
+  FR.black = cat.frames.find(f => f.kind === 'photo' && /black/.test(f.texture_key));
+  FR.gold = cat.frames.find(f => f.kind === 'photo' && /gold/.test(f.texture_key));
+  await document.fonts.ready;
+  const jobs = [...document.querySelectorAll('canvas[data-art]')].map(async c => {
+    const img = await Mockup.loadImage(ART(c.dataset.art));
+    const [w, h] = c.dataset.size.split('x').map(Number);
+    await Mockup.render(c, { img, base: 'canvas', size: { width_cm: w, height_cm: h }, frame: FR[c.dataset.frame] || null, thumb: true });
+  });
+  await Promise.all(jobs);
+  document.body.dataset.ready = '1';
+})();
+</script>
+</body>
+</html>

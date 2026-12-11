@@ -136,7 +136,7 @@ body { padding-bottom: calc(96px + var(--safe-b)); }
 .allbar { margin: 12px 16px 0; height: 64px; border-radius: 22px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; width: calc(100% - 32px); border: 0;
   background: linear-gradient(110deg, #3a2a10, #8a6528 60%, #d2ad67); box-shadow: inset 0 1px 0 rgba(255,255,255,.25); }
 .allbar b { font: 700 24px/1 'Cormorant Garamond', serif; color: #fff7e8; }
-.allbar span { font-size: 13px; color: #fff7e8; font-weight: 600; }
+.allbar svg { width: 22px; height: 22px; fill: none; stroke: #fff7e8; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* переворот плитки в категорию */
 .flip { position: fixed; z-index: 50; perspective: 1400px; }
@@ -436,3 +436,17 @@ body { padding-bottom: calc(96px + var(--safe-b)); }
 .gnote b { display: block; color: var(--gold); font-weight: 800; font-size: 15px; }
 .gnote span { display: block; margin-top: 4px; font-size: 13.5px; line-height: 1.4; color: var(--text); opacity: .85; }
 .gnote .buy { margin-top: 12px; width: 100%; padding: 12px; font-size: 14.5px; }
+
+/* кнопка подарка в корзине — одна строка, симметрично */
+.gcta { align-items: center; padding: 12px 14px; }
+.gcta .gi { width: 38px; height: 38px; border-radius: 12px; }
+.gcta .gx { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.gcta .gx b { font: 700 17px/1.15 'Cormorant Garamond', serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.gcta .gx { min-width: 0; overflow: hidden; } .gcta .gx em { flex: none; } .gcta .ga { flex: none; }
+.gcta .gx em { font-style: normal; font-size: 13px; font-weight: 700; opacity: .75; white-space: nowrap; }
+/* анимация подарка: короче и в одну строку */
+.gift-ov[data-mode="invite"] .tx b { font-size: 30px; white-space: nowrap; }
+/* после распаковки: крупно «В ПОДАРОК», под ним название картины мельче */
+.gift-ov[data-mode="reveal"] .tx small { font: 700 40px/1 'Cormorant Garamond', serif; letter-spacing: .06em; color: var(--gold); margin-bottom: 10px; text-transform: none; }
+.gift-ov[data-mode="reveal"] .tx b { font: 600 19px/1.25 'Manrope', sans-serif; color: #e9e2d6; margin-bottom: 22px; }
+.gift-ov.reveal .tx small { transition-delay: .9s; } .gift-ov.reveal .tx b { transition-delay: 1.15s; }

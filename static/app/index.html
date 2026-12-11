@@ -34,12 +34,12 @@
       <div id="deal"></div>
       <div id="banners"></div>
       <div id="hitsSec" hidden>
-        <div class="sec" data-in><h2>Хиты продаж</h2><button class="more" data-go="catalog">Все<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button></div>
+        <div class="sec" data-in><h2>Бестселлеры</h2><button class="more" data-go="catalog">Все<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button></div>
         <div class="hits" id="hits"></div>
       </div>
       <div class="sec" data-in><h2>Категории</h2></div>
       <div class="bento" id="bento" data-in></div>
-      <button class="allbar press" data-go="catalog" data-in><b>Все картины</b><span id="allCount"></span></button>
+      <button class="allbar press" data-go="catalog" data-in><b>Каталог</b><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
     </section>
 
     <!-- каталог -->
@@ -47,7 +47,7 @@
       <h1 class="ptitle">Каталог</h1>
       <div class="searchbar">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="searchInput" type="search" placeholder="Фильм, герой или название картины" autocomplete="off" enterkeyhint="search">
+        <input id="searchInput" type="search" placeholder="Поиск" autocomplete="off" enterkeyhint="search">
         <button id="searchClear" class="link-btn" hidden>Очистить</button>
       </div>
       <div class="grid" id="grid"></div>
@@ -71,7 +71,7 @@
   <section class="pick" id="pick" hidden>
     <div class="pk-top">
       <div class="rw">
-        <button class="pk-close press" id="pkClose" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        <button class="pk-close press" id="pkClose" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
         <div><h2 id="pkTitle"></h2><p id="pkSub"></p></div>
       </div>
       <div class="steps"><i class="on"></i><i id="st2"></i></div>
@@ -85,7 +85,7 @@
     <div class="cfg-zoom" id="cfgZoom"><canvas id="mock"></canvas></div>
     <div class="cfg-ov" id="cfgOv"><div class="rul h" id="rulH"><b></b></div><div class="rul v" id="rulV"><b></b></div></div>
     <div class="cfg-top">
-      <button class="round" id="productClose" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <button class="round" id="productClose" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
       <div class="cfg-top-r">
         <button class="round wide" id="photosBtn" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8 8"/></svg><span id="photosN"></span></button>
         <button class="round" id="cleanBtn" aria-label="Чистый вид"><svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
