@@ -473,8 +473,12 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     asis: '<svg viewBox="0 0 48 48"><rect x="7" y="10" width="34" height="28" rx="3"/><circle cx="31" cy="19" r="3"/><path d="M7 32l10-10 8 8 5-5 11 11"/></svg>',
     art: '<svg viewBox="0 0 48 48"><path d="M30 8l10 10-18 18H12V26Z"/><path d="M26 12l10 10M12 36c-3 0-5 2-5 5"/></svg>',
   };
+  const CU_STYLE = {
+    asis: 'Печатаем ваше изображение как есть — без изменений и без доплат.',
+    art: 'Доработаем изображение: перерисуем в стиле наших картин, улучшим качество и детализацию, сделаем цвета насыщеннее и ярче.',
+  };
   let cuStep = 0, cuDir = 1;
-  const cuSteps = () => ['orient', 'ver', 'size', ...(CU.ver === 'prem' && cuOpt(cuType(), o => o.kind === 'frame') ? ['frame'] : []), 'style', 'done'];
+  const cuSteps = () => ['orient', 'ver', ...(CU.ver === 'prem' && cuOpt(cuType(), o => o.kind === 'frame') ? ['frame'] : []), 'size', 'style', 'done'];
   function openCustom() {
     if (!cuType()) return toast('Свою картину пока заказать нельзя');
     Object.assign(CU, CU_START, { done: {} });
@@ -492,24 +496,22 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     // версия: после выбора снизу можно прочитать, что это за версия (те же описания, что у всех картин)
     if (st === 'ver') return pick('ver', CU.ver, [['std', ICO.std, vr && !isPrem(vr) ? vr.name : 'Стандарт'], ['prem', ICO.prem, 'Премиум']])
       + `<p class="cu-desc" id="cuDesc">${CU.done.ver && vr && vr.description ? esc(vr.description) : ''}</p>`;
-    if (st === 'size') return `<h2>Какой размер?</h2>` + pick('size', CU.own ? 'own' : 'fix',
+    if (st === 'size') return pick('size', CU.own ? 'own' : 'fix',
       [['fix', ICO.fix, `${fw}×${fh} см`, 'стандартный размер'], ['own', ICO.own, 'Свой размер', 'цена по размеру']])
       + `<div class="cu-own" ${CU.own && CU.done.size ? '' : 'hidden'}><input id="cuW" type="number" inputmode="numeric" min="20" max="200" value="${CU.w}"><span>×</span>
          <input id="cuH" type="number" inputmode="numeric" min="20" max="200" value="${CU.h}"><span>см</span></div><p class="cu-hint err" id="cuOwnErr"></p>`;
     if (st === 'frame') {
       const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr.values.filter(v => v.frame_id);
       if (!fv.some(v => String(v.id) === CU.frame)) CU.frame = null;
-      return `<h2>Какая рамка?</h2><div class="cu-frames">${fv.map(v => { const f = S.data.frames.find(x => x.id === v.frame_id) || {};
-        return `<button class="cu-fr${CU.frame === String(v.id) ? ' on' : ''}" data-frame="${v.id}">${swatch(fr, v)}<span>Рамка ${f.number || ''}</span></button>`; }).join('')}</div>`;
+      return `<div class="cu-frames">${fv.map(v => { const f = S.data.frames.find(x => x.id === v.frame_id) || {};
+        return `<button class="cu-fr${CU.frame === String(v.id) ? ' on' : ''}" data-frame="${v.id}"><canvas data-cufr="${f.id}"></canvas><span>Рамка ${f.number || ''}</span></button>`; }).join('')}</div>`;
     }
-    if (st === 'style') return `<h2>Что сделать с изображением?</h2>` + pick('style', CU.style,
-      [['asis', ICO.asis, 'Как есть', 'без доплат'], ['art', ICO.art, 'В стиле наших картин', `+${c.style} грн`]]);
+    if (st === 'style') return pick('style', CU.style, [['asis', ICO.asis, 'Без изменений', 'без доплат'], ['art', ICO.art, 'Кастом', `+${c.style} грн`]])
+      + `<p class="cu-desc" id="cuDesc">${CU.done.style ? CU_STYLE[CU.style] : ''}</p>`;
     // итог
     const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr && CU.frame && fr.values.find(v => String(v.id) === CU.frame);
     const f = fv && S.data.frames.find(x => x.id === fv.frame_id), [w, h] = cuSize();
-    const tags = [CU.orient === 'h' ? 'Горизонтально' : 'Вертикально', vr ? vr.name : '', `${w}×${h} см`, f && f.number ? `Рамка ${f.number}` : '',
-      CU.style === 'art' ? 'В стиле наших картин' : 'Как есть'].filter(Boolean);
-    return `<h2>Всё готово!</h2><div class="cu-tags">${tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>
+    return `<h2>Всё готово!</h2>
       <ol class="cu-how"><li>Нажмите «Оформить заказ» — откроется чат с менеджером, заказ в нём уже написан</li>
         <li>Пришлите изображение файлом, а не фото — так оно не потеряет качество</li><li>Менеджер подтвердит заказ и цену</li></ol>`;
   }
@@ -523,7 +525,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     box.innerHTML = `<div class="cu-step ${cuDir > 0 ? 'fwd' : 'back'}">${cuStepHtml(st)}</div>`;
     $('cuNext').textContent = last ? 'Оформить заказ' : 'Далее';
     $('cuNext').classList.toggle('final', last);
-    cuNextState();
+    cuNextState(); requestAnimationFrame(cuPaintFrames);
     cuPriceRender(); cuDraw();
   }
   // «Далее» активна, только когда на шаге уже есть выбор (свой размер — когда размеры введены верно)
@@ -536,6 +538,22 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if (cuStep + d < 0) return closeSheet('custom');
     if (cuStep + d >= n) return;
     cuDir = d; cuStep += d; haptic.sel(); cuRender();
+  }
+  // всё, что человек уже выбрал, — бирками под картиной, чтобы не забыть
+  function cuSummary() {
+    const vr = cuVerValue(), fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr && CU.frame && CU.ver === 'prem' && fr.values.find(v => String(v.id) === CU.frame);
+    const f = fv && S.data.frames.find(x => x.id === fv.frame_id), [w, h] = cuSize();
+    const tags = [CU.done.orient && (CU.orient === 'h' ? 'Горизонтально' : 'Вертикально'), CU.done.ver && vr && vr.name, f && f.number && `Рамка ${f.number}`,
+      `${w} × ${h} см`, CU.done.style && (CU.style === 'art' ? 'Кастом' : 'Без изменений')].filter(Boolean);
+    $('cuDim').innerHTML = tags.map(t => `<span>${esc(t)}</span>`).join('');
+  }
+  // мини-картины в рамках для шага «рамка»: тот же чёрный холст, что сверху
+  function cuPaintFrames() {
+    document.querySelectorAll('#custom canvas[data-cufr]').forEach(cv => {
+      // маленький холст — чтобы рамка была крупной и её профиль было хорошо видно
+      const f = S.data.frames.find(x => x.id === +cv.dataset.cufr), [w, h] = cuFixed(), k = 24 / Math.max(w, h);
+      Mockup.render(cv, { img: cuPlaceholder(w >= h ? 'h' : 'v'), base: 'canvas', size: { width_cm: w * k, height_cm: h * k }, frame: f, fit: .92 });
+    });
   }
   function cuPriceRender() {
     const p = cuPrice();
@@ -552,7 +570,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const aw = Math.max(10, w - 2 * band), ah = Math.max(10, h - 2 * band);
     const reserve = Math.max(band, ...S.data.frames.map(f => (+f.width_cm || 0) + (+f.mat_cm || 0)));
     await Mockup.render($('cuMock'), { img: cuPlaceholder(aw >= ah ? 'h' : 'v'), base: 'canvas', size: { width_cm: aw, height_cm: ah }, frame, fit: .8, reserveCm: reserve });
-    $('cuDim').textContent = `${w} × ${h} см${CU.ver === 'prem' ? ' с рамкой' : ''}`;
+    cuSummary();
   }
   $('custom').addEventListener('click', e => {
     const b = e.target.closest('.cu-pick button'), fr = e.target.closest('[data-frame]');
@@ -569,13 +587,14 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       if (k === 'size') { CU.own = v === 'own'; grp.parentNode.querySelector('.cu-own').hidden = !CU.own; if (CU.own) { CU.ownOk = true; $('cuW').focus(); } }
       else { if (k === 'orient' && CU.own && (CU.w >= CU.h) !== (v === 'h')) [CU.w, CU.h] = [CU.h, CU.w]; CU[k] = v; }
       if (k === 'ver') { const vr = cuVerValue(); $('cuDesc').textContent = (vr && vr.description) || ''; }
+      if (k === 'style') $('cuDesc').textContent = CU_STYLE[CU.style];
       cuPriceRender(); cuDraw(); cuNextState();
       return;
     }
     if (fr) {
       CU.frame = fr.dataset.frame; haptic.sel();
       fr.parentNode.querySelectorAll('.cu-fr').forEach(x => x.classList.toggle('on', x === fr));
-      cuNextState(); return cuDraw();
+      cuNextState(); cuPriceRender(); return cuDraw();
     }
     if (e.target.closest('#cuBack')) return closeSheet('custom');
     if (e.target.closest('#cuPrev')) return cuGo(-1);
