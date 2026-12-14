@@ -102,9 +102,8 @@
     $('bento').innerHTML = '<div class="skeleton"></div>'.repeat(2);
     S.data = await API.catalog();
     const st = S.data.settings;
-    $('shopName').textContent = st.shop_name || 'Галерея';
+    $('shopLogo').alt = st.shop_name || 'Галерея';
     $('shopTag').textContent = st.tagline || '';
-    if (st.avatar_url) { $('shopAvatar').src = st.avatar_url; $('aboutAvatar').src = st.avatar_url; }
     document.title = st.shop_name || 'Галерея';
     cleanCart(); updateDot();
     renderHome(); renderCats(); renderGrid();

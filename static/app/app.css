@@ -537,3 +537,9 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 #kindChips { padding: 0; display: block; }
 #kindChips .seg { margin-top: 0; }
 .cp-h + .seg, .chips + .seg { margin-top: 4px; }
+
+/* шапка: золотой логотип WG по центру вместо аватарки и названия */
+.top { min-height: 66px; }
+.brand-logo { display: block; height: 46px; width: auto; margin: 0 auto; filter: drop-shadow(0 2px 8px rgba(0,0,0,.45)); }
+/* «О нас»: тот же логотип вместо аватарки */
+.about-logo { display: block; height: 104px; width: auto; margin: 0 auto 16px; filter: drop-shadow(0 4px 16px rgba(210,173,103,.18)); }
