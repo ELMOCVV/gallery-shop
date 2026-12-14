@@ -415,67 +415,49 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if (c && !e.target.closest('#pick')) openProduct(prod(c.dataset.open));
   });
 
-  // ======================= СВОЯ КАРТИНА =======================
-  // Первая карточка каталога (в любом фильтре и разделе каталога, кроме поиска): человек сам собирает холст —
-  // ориентация, версия, размер из стандартных или свой, рама для Премиума. Фото присылает менеджеру после заказа.
-  const CU = { orient: 'h', ver: null, size: null, w: 80, h: 60, frame: null };
+  // ======================= ВАША КАРТИНА =======================
+  // Первая карточка каталога (в любом фильтре и разделе каталога, кроме поиска): человек собирает свой холст —
+  // ориентация и версия задают размер (или свой), стилизация +300 грн. Изображение присылает менеджеру файлом.
+  // Размеры, цены и доплата — по умолчанию отсюда, админка сможет поменять через настройку custom
+  const CU_DEF = {
+    sizes: { h: { std: [70, 50], prem: [80, 60] }, v: { std: [55, 65], prem: [65, 75] } },   // ширина × высота, см
+    prices: { std: 1500, prem: 3000 }, style: 300,
+  };
+  const cuCfg = () => ({ ...CU_DEF, ...(S.data.settings.custom || {}) });
+  const CU = { orient: 'h', ver: 'std', own: false, w: 100, h: 70, style: 'asis', frame: null };
   const cuType = () => S.data.types.find(t => t.base !== 'poster' && t.options.some(o => o.kind === 'size'));
   const cuOpt = (t, test) => t && t.options.find(test);
   const isPrem = v => v && /прем/i.test(v.name);
-  // цены своей картины: из настроек (их задаёт админка), иначе — самые низкие цены таких же холстов в каталоге
-  function cuPrices(t) {
-    const out = {}, sz = cuOpt(t, o => o.kind === 'size'), vr = cuOpt(t, o => /верси/i.test(o.name));
-    if (!sz || !vr) return out;
-    for (const p of S.data.products.filter(p => p.type_id === t.id))
-      for (const [k, v] of Object.entries(p.prices || {})) {
-        const ids = k.split('-').map(Number), s = ids.find(i => sz.values.some(x => x.id === i)), r = ids.find(i => vr.values.some(x => x.id === i));
-        if (s && r && v) out[s + '-' + r] = Math.min(out[s + '-' + r] || Infinity, v);
-      }
-    const set = (S.data.settings.custom || {}).prices || {};
-    for (const [s, arr] of Object.entries(set)) vr.values.forEach((v, i) => { if (arr[i]) out[s + '-' + v.id] = arr[i]; });
-    return out;
-  }
-  // цена: стандартный размер — из таблицы; свой — по площади от ближайшего стандартного, со словом «примерно»
+  const cuVerValue = () => { const vr = cuOpt(cuType(), o => /верси/i.test(o.name)); return vr && vr.values.find(v => isPrem(v) === (CU.ver === 'prem')); };
+  const cuFixed = () => cuCfg().sizes[CU.orient][CU.ver];
+  const cuSize = () => CU.own ? [CU.w, CU.h] : cuFixed();
+  // цена: своя версия по своей цене; свой размер — по площади от размера этой версии, округлено до 50, не дешевле базовой
   function cuPrice() {
-    const t = cuType(), sz = cuOpt(t, o => o.kind === 'size'), P = cuPrices(t);
-    if (CU.size !== 'own') { const v = P[CU.size + '-' + CU.ver]; return v ? { v, exact: true } : null; }
-    const area = CU.w * CU.h, known = sz.values.filter(x => P[x.id + '-' + CU.ver] && x.width_cm && x.height_cm);
-    if (!known.length) return null;
-    const near = known.reduce((a, x) => Math.abs(x.width_cm * x.height_cm - area) < Math.abs(a.width_cm * a.height_cm - area) ? x : a);
-    const v = Math.round(P[near.id + '-' + CU.ver] * area / (near.width_cm * near.height_cm) / 50) * 50;
-    return { v: Math.max(v, Math.min(...known.map(x => P[x.id + '-' + CU.ver]))), exact: false };
+    const c = cuCfg(), base = c.prices[CU.ver], [fw, fh] = cuFixed(), [w, h] = cuSize();
+    const v = CU.own ? Math.max(base, Math.round(base * (w * h) / (fw * fh) / 50) * 50) : base;
+    return { v: v + (CU.style === 'art' ? c.style : 0), exact: !CU.own };
   }
-  const cuMin = () => { const v = Object.values(cuPrices(cuType() || { options: [] })); return v.length ? Math.min(...v) : 0; };
+  const cuMin = () => Math.min(...Object.values(cuCfg().prices));
 
-  // заглушка «ваше фото»: тёплый холст, тонкая золотая рамка-пунктир, значок и надпись — рисуется кодом, файлов не нужно
+  // заглушка: светлый холст с большим чёрным вопросом — рисуется кодом, файлов не нужно
   const cuArt = {};
   function cuPlaceholder(o) {
     if (cuArt[o]) return cuArt[o];
     const W = o === 'h' ? 1200 : 900, H = o === 'h' ? 900 : 1200, c = document.createElement('canvas'); c.width = W; c.height = H;
     const x = c.getContext('2d');
-    let g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#f2ebdf'); g.addColorStop(1, '#e2d4bd'); x.fillStyle = g; x.fillRect(0, 0, W, H);
-    x.globalAlpha = .05; x.strokeStyle = '#6b5333';                       // переплетение холста
+    const g = x.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#fbf9f5'); g.addColorStop(1, '#efe9df'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+    x.globalAlpha = .04; x.strokeStyle = '#6b5333';                       // переплетение холста
     for (let i = 0; i < W; i += 6) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, H); x.stroke(); }
     for (let i = 0; i < H; i += 6) { x.beginPath(); x.moveTo(0, i); x.lineTo(W, i); x.stroke(); }
     x.globalAlpha = 1;
-    const m = Math.min(W, H) * .12, cx = W / 2, cy = H / 2;
-    x.setLineDash([18, 14]); x.lineWidth = 4; x.strokeStyle = 'rgba(176,136,64,.55)'; x.strokeRect(m, m, W - 2 * m, H - 2 * m); x.setLineDash([]);
-    const s = Math.min(W, H) * .2, gold = x.createLinearGradient(cx - s, cy - s, cx + s, cy + s);
-    gold.addColorStop(0, '#b88a3c'); gold.addColorStop(.5, '#e6c27e'); gold.addColorStop(1, '#a87a34');
-    x.strokeStyle = gold; x.fillStyle = gold; x.lineWidth = s * .07; x.lineJoin = 'round'; x.lineCap = 'round';
-    const ix = cx - s * .75, iy = cy - s * .95, iw = s * 1.5, ih = s * 1.1;                          // значок «картинка»
-    x.beginPath(); x.roundRect(ix, iy, iw, ih, s * .12); x.stroke();
-    x.beginPath(); x.moveTo(ix + iw * .08, iy + ih * .86); x.lineTo(ix + iw * .38, iy + ih * .46); x.lineTo(ix + iw * .58, iy + ih * .7);
-    x.lineTo(ix + iw * .72, iy + ih * .56); x.lineTo(ix + iw * .92, iy + ih * .86); x.stroke();
-    x.beginPath(); x.arc(ix + iw * .72, iy + ih * .3, s * .1, 0, 7); x.fill();
-    x.font = `800 ${Math.round(s * .3)}px Manrope, system-ui, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'top';
-    x.letterSpacing = `${Math.round(s * .05)}px`; x.fillText('ВАШЕ ФОТО', cx, iy + ih + s * .32);
+    x.font = `800 ${Math.round(Math.min(W, H) * .5)}px Manrope, system-ui, sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = '#141210'; x.fillText('?', W / 2, H / 2 + Math.min(W, H) * .02);
     return (cuArt[o] = c);
   }
   // карточка в каталоге
   const customCard = () => `<button class="card press cu-card" data-custom style="--i:0"><div class="pic"><span class="kind custom">CUSTOM</span>
-      <canvas data-cu></canvas><div class="gl"></div></div><div class="t">Своя картина</div>
-    <div class="p">${cuMin() ? `<small>от</small> ${money(cuMin())}` : '<small>Ваше фото на холсте</small>'}</div></button>`;
+      <canvas data-cu></canvas><div class="gl"></div></div><div class="t">Ваша картина</div>
+    <div class="p"><small>от</small> ${money(cuMin())}</div></button>`;
   document.addEventListener('click', e => { if (e.target.closest('[data-custom]')) openCustom(); });
 
   // экран настройки
@@ -483,25 +465,22 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     <i class="seg-ind" style="--x:${Math.max(0, items.findIndex(i => i[0] === cur))};width:calc((100% - 8px) / ${items.length})"></i>
     ${items.map(([k, n]) => `<button class="${k === cur ? 'on' : ''}" data-v="${k}">${n}</button>`).join('')}</div>`;
   function openCustom() {
-    const t = cuType(); if (!t) return toast('Свою картину пока заказать нельзя');
-    const vr = cuOpt(t, o => /верси/i.test(o.name)), sz = cuOpt(t, o => o.kind === 'size');
-    CU.ver ??= String((vr && vr.values[0] || {}).id);
-    CU.size ??= String((sz.values.find(v => cuPrices(t)[v.id + '-' + CU.ver]) || sz.values[0]).id);
+    if (!cuType()) return toast('Свою картину пока заказать нельзя');
     haptic.tap(); openSheet('custom'); cuRender();
   }
   function cuRender() {
-    const t = cuType(), vr = cuOpt(t, o => /верси/i.test(o.name)), sz = cuOpt(t, o => o.kind === 'size'), fr = cuOpt(t, o => o.kind === 'frame');
-    const ver = vr && vr.values.find(v => String(v.id) === CU.ver), P = cuPrices(t);
+    const t = cuType(), vr = cuOpt(t, o => /верси/i.test(o.name)), fr = cuOpt(t, o => o.kind === 'frame'), c = cuCfg();
+    const names = vr ? Object.fromEntries(vr.values.map(v => [isPrem(v) ? 'prem' : 'std', v.name])) : { std: 'Стандарт', prem: 'Премиум' };
     $('cuOrient').innerHTML = segN('orient', [['h', 'Горизонтальная'], ['v', 'Вертикальная']], CU.orient);
-    $('cuVer').innerHTML = vr ? segN('ver', vr.values.map(v => [String(v.id), v.name]), CU.ver) : '';
-    $('cuVerNote').textContent = (ver && ver.description) || '';
-    const lab = v => { const a = Math.max(v.width_cm, v.height_cm), b = Math.min(v.width_cm, v.height_cm); return CU.orient === 'h' ? `${a}×${b}` : `${b}×${a}`; };
-    $('cuSizes').innerHTML = sz.values.filter(v => v.width_cm && v.height_cm).map(v => `<button class="chip${CU.size === String(v.id) ? ' on' : ''}" data-size="${v.id}">${lab(v)}
-        ${P[v.id + '-' + CU.ver] ? `<small>${money(P[v.id + '-' + CU.ver])}</small>` : ''}</button>`).join('')
-      + `<button class="chip${CU.size === 'own' ? ' on' : ''}" data-size="own">Свой размер</button>`;
-    $('cuOwn').hidden = CU.size !== 'own';
+    $('cuVer').innerHTML = segN('ver', [['std', names.std || 'Стандарт'], ['prem', names.prem || 'Премиум']], CU.ver);
+    $('cuVerNote').textContent = (cuVerValue() || {}).description || '';
+    const [fw, fh] = cuFixed();
+    $('cuSizes').innerHTML = `<button class="chip${CU.own ? '' : ' on'}" data-size="std">${fw}×${fh}<small>${money(c.prices[CU.ver])}</small></button>
+      <button class="chip${CU.own ? ' on' : ''}" data-size="own">Свой размер<small>цена по размеру</small></button>`;
+    $('cuOwn').hidden = !CU.own;
+    $('cuStyle').innerHTML = segN('style', [['asis', 'Как есть'], ['art', `Стилизация +${c.style} грн`]], CU.style);
     // рама — только у Премиума
-    const showFr = fr && isPrem(ver);
+    const showFr = fr && CU.ver === 'prem';
     $('cuFrameF').hidden = !showFr;
     if (!showFr) CU.frame = null;
     if (showFr) {
@@ -512,26 +491,25 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     }
     cuPriceRender(); cuDraw();
   }
-  function cuSize() {
-    if (CU.size === 'own') { const a = Math.max(CU.w, CU.h), b = Math.min(CU.w, CU.h); return { width_cm: a, height_cm: b }; }
-    return cuOpt(cuType(), o => o.kind === 'size').values.find(v => String(v.id) === CU.size);
-  }
   function cuPriceRender() {
     const p = cuPrice();
-    $('cuPrice').innerHTML = !p ? '<small>Цену рассчитает менеджер</small>' : p.exact ? money(p.v) : `<small>≈</small> ${money(p.v)}`;
-    $('cuPriceNote').textContent = p && !p.exact ? 'Свой размер: точную цену подтвердит менеджер' : '';
+    $('cuPrice').innerHTML = p.exact ? money(p.v) : `<small>≈</small> ${money(p.v)}`;
+    $('cuPriceNote').textContent = p.exact ? '' : 'Свой размер: точную цену подтвердит менеджер';
   }
   async function cuDraw() {
     const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr && CU.frame && fr.values.find(v => String(v.id) === CU.frame);
-    const frame = fv ? S.data.frames.find(f => f.id === fv.frame_id) : null, s = cuSize();
-    await Mockup.render($('cuMock'), { img: cuPlaceholder(CU.orient), base: 'canvas', size: s, frame, fit: .86 });
-    const a = Math.max(s.width_cm, s.height_cm), b = Math.min(s.width_cm, s.height_cm);
-    $('cuDim').textContent = CU.orient === 'h' ? `${a} × ${b} см` : `${b} × ${a} см`;
+    const frame = fv ? S.data.frames.find(f => f.id === fv.frame_id) : null, [w, h] = cuSize();
+    // заглушка повёрнута как сам холст: ширина больше — горизонтальная
+    await Mockup.render($('cuMock'), { img: cuPlaceholder(w >= h ? 'h' : 'v'), base: 'canvas', size: { width_cm: w, height_cm: h }, frame, fit: .8 });
+    $('cuDim').textContent = `${w} × ${h} см`;
   }
   $('custom').addEventListener('click', e => {
     const sg = e.target.closest('[data-cseg] button'), sz = e.target.closest('[data-size]'), fr = e.target.closest('[data-frame]');
-    if (sg) { const k = sg.closest('[data-cseg]').dataset.cseg, v = sg.dataset.v; if (CU[k] === v) return; CU[k] = v; haptic.sel(); }
-    else if (sz) { CU.size = sz.dataset.size; haptic.sel(); if (CU.size === 'own') setTimeout(() => $('cuW').focus(), 50); }
+    if (sg) {
+      const k = sg.closest('[data-cseg]').dataset.cseg, v = sg.dataset.v; if (CU[k] === v) return; CU[k] = v; haptic.sel();
+      if (k === 'orient' && CU.own && (CU.w > CU.h) !== (v === 'h')) { [CU.w, CU.h] = [CU.h, CU.w]; $('cuW').value = CU.w; $('cuH').value = CU.h; }
+    }
+    else if (sz) { CU.own = sz.dataset.size === 'own'; haptic.sel(); if (CU.own) { $('cuW').value = CU.w; $('cuH').value = CU.h; setTimeout(() => $('cuW').focus(), 50); } }
     else if (fr) { CU.frame = fr.dataset.frame; haptic.sel(); }
     else if (e.target.closest('#cuBack')) return closeSheet('custom');
     else if (e.target.closest('#cuBuy')) return sendCustom(e.target.closest('#cuBuy'));
@@ -541,18 +519,16 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   ['cuW', 'cuH'].forEach(id => $(id).addEventListener('input', () => {
     const w = Math.round(+$('cuW').value), h = Math.round(+$('cuH').value);
     $('cuOwnErr').textContent = (w && (w < 20 || w > 200)) || (h && (h < 20 || h > 200)) ? 'Каждая сторона — от 20 до 200 см' : '';
-    if (w >= 20 && w <= 200 && h >= 20 && h <= 200) { CU.w = w; CU.h = h; cuPriceRender(); cuDraw(); }
+    if (w >= 20 && w <= 200 && h >= 20 && h <= 200) { CU.w = w; CU.h = h; CU.orient = w >= h ? 'h' : 'v'; cuRender(); }
   }));
   async function sendCustom(btn) {
-    const t = cuType(), vr = cuOpt(t, o => /верси/i.test(o.name)), fr = cuOpt(t, o => o.kind === 'frame');
-    const ver = vr && vr.values.find(v => String(v.id) === CU.ver), fv = fr && CU.frame && fr.values.find(v => String(v.id) === CU.frame);
-    const f = fv && S.data.frames.find(x => x.id === fv.frame_id), s = cuSize(), p = cuPrice();
-    const a = Math.max(s.width_cm, s.height_cm), b = Math.min(s.width_cm, s.height_cm);
+    const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr && CU.frame && fr.values.find(v => String(v.id) === CU.frame);
+    const f = fv && S.data.frames.find(x => x.id === fv.frame_id), [w, h] = cuSize(), p = cuPrice(), ver = cuVerValue();
     btn.disabled = true;
     try {
       const d = await API.order({ init_data: tg ? tg.initData : '', items: [], custom: {
-        orient: CU.orient, size: CU.orient === 'h' ? `${a}×${b}` : `${b}×${a}`, own: CU.size === 'own',
-        version: ver ? ver.name : '', frame: f && f.number ? `Рама ${f.number}` : '', price: p ? p.v : null, exact: !!(p && p.exact) } });
+        size: `${w}×${h}`, own: CU.own, version: ver ? ver.name : (CU.ver === 'prem' ? 'Премиум' : 'Стандарт'),
+        frame: f && f.number ? `Рама ${f.number}` : '', style: CU.style === 'art', price: p.v, exact: p.exact } });
       haptic.ok();
       if (tg) tg.openTelegramLink(d.url); else if (!window.SANDBOX) window.open(d.url, '_blank');
       closeSheet('custom');
