@@ -537,6 +537,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     $('cuDots').innerHTML = steps.map((_, i) => `<i class="${i < cuStep ? 'past' : i === cuStep ? 'on' : ''}"></i>`).join('');
     $('cuStepN').textContent = last ? 'Готово' : `Шаг ${cuStep + 1} из ${steps.length - 1}`;
     $('cuStepN').classList.toggle('fin', last);
+    $('cuStepN').parentElement.classList.toggle('fin', last);
     $('cuPrev').style.visibility = cuStep ? 'visible' : 'hidden';
     $('cuStepBox').innerHTML = `<div class="cu-step${last ? ' fin' : ''}">${cuStepHtml(st)}</div>`;
     $('cuNext').textContent = last ? 'В корзину' : 'Далее';
