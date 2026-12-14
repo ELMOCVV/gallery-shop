@@ -545,3 +545,41 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 .brand-logo { display: block; height: 56px; width: auto; margin: 0 auto; filter: drop-shadow(0 2px 8px rgba(0,0,0,.45)); }
 /* «О нас»: тот же логотип вместо аватарки */
 .about-logo { display: block; height: 104px; width: auto; margin: 0 auto 16px; filter: drop-shadow(0 4px 16px rgba(210,173,103,.18)); }
+
+/* ===== своя картина ===== */
+.card .pic .kind.custom, .cu-h .kind.custom { color: #1a1408; background: linear-gradient(100deg, #c99a4a, #f3d99c 50%, #c99a4a); box-shadow: 0 2px 8px rgba(210,173,103,.35); }
+.cu-card .pic { box-shadow: inset 0 0 0 1.5px rgba(210,173,103,.55); }
+.cu-card .pic::after { content: "+"; position: absolute; right: 10px; top: 10px; z-index: 2; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; font: 800 17px/1 Manrope, system-ui, sans-serif; color: #1a1408; background: linear-gradient(180deg, #e6c27e, #c49a4f); }
+.cu-card .t { color: var(--gold); }
+.cu { padding-bottom: calc(110px + var(--safe-b)); }
+.cu-stage { position: relative; height: 42vh; min-height: 260px; background: radial-gradient(ellipse 70% 60% at 50% 45%, #2a231b, #0f0e0d 75%); }
+.cu-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cu-stage .cp-back { position: absolute; left: 14px; top: 14px; z-index: 2; }
+.cu-dim { position: absolute; left: 0; right: 0; bottom: 10px; text-align: center; font-size: 12px; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
+.cu-body { padding: 18px 16px 0; }
+.cu-h h1 { margin: 10px 0 6px; font: 800 28px/1.1 Manrope, system-ui, sans-serif; }
+.cu-h p { margin: 0; color: #a59c8e; font-size: 14px; line-height: 1.4; }
+.cu-h .kind { display: inline-grid; place-items: center; height: 22px; padding: 0 8px; border-radius: 7px; font: 800 10.5px/1 Manrope, system-ui, sans-serif; letter-spacing: .12em; }
+.cu-f { margin-top: 20px; }
+.cu-f > label { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.cu-f .seg { margin: 0; }
+.cu-note { margin: 8px 2px 0; font-size: 13px; line-height: 1.4; color: #a59c8e; } .cu-note:empty { display: none; } .cu-note.err { color: #e88a7a; }
+.cu-sizes { display: flex; flex-wrap: wrap; gap: 8px; }
+.cu-sizes .chip { height: auto; min-height: 44px; padding: 6px 14px; display: grid; justify-items: start; gap: 1px; text-align: left; }
+.cu-sizes .chip small { font-size: 11px; font-weight: 600; color: var(--muted); }
+.cu-sizes .chip.on small { color: rgba(26,20,8,.7); }
+.cu-own { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.cu-own input { width: 84px; height: 44px; border-radius: 12px; border: 0; padding: 0 12px; text-align: center; font: 700 16px Manrope, system-ui, sans-serif;
+  color: var(--text); background: var(--bg2); box-shadow: inset 0 0 0 1px rgba(210,173,103,.45); outline: 0; -moz-appearance: textfield; }
+.cu-own input::-webkit-outer-spin-button, .cu-own input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.cu-own span { color: var(--muted); font-weight: 700; }
+.cu-frames { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+.cu-fr { flex: none; border: 0; background: none; color: var(--text); padding: 0; display: grid; justify-items: center; gap: 6px; font-size: 12px; font-weight: 700; }
+.cu-fr .sw { width: 64px; height: 64px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
+.cu-fr.on .sw { box-shadow: 0 0 0 2px var(--gold); } .cu-fr.on span { color: var(--gold); }
+.cu-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px calc(12px + var(--safe-b)); background: rgba(15,14,13,.92); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); box-shadow: 0 -1px 0 var(--line); }
+.cu-bar .price { font: 800 22px/1 Manrope, system-ui, sans-serif; color: var(--gold); } .cu-bar .price small { font-size: 14px; color: var(--muted); font-weight: 600; }
+.cu-pn { margin-top: 4px; font-size: 11px; color: var(--muted); max-width: 170px; } .cu-pn:empty { display: none; }
+.cu-bar .buy { flex: none; width: auto; padding: 0 22px; }
