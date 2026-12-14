@@ -112,29 +112,15 @@
     <div class="tx"><small id="gK"></small><b id="gT"></b><p id="gP"></p><p class="gn" id="gN"></p><button id="giftGo"></button></div>
   </div>
 
-  <!-- ваша картина -->
+  <!-- ваша картина: мастер по шагам -->
   <section class="sheet cu" id="custom" hidden>
     <div class="cu-stage"><button class="cp-back press" id="cuBack" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
       <canvas id="cuMock"></canvas><div class="cu-dim" id="cuDim"></div></div>
-    <div class="cu-body">
-      <div class="cu-h"><span class="kind custom">CUSTOM</span><h1>Ваша картина</h1>
-        <p>Ваше фото, любимый кадр или идея — на холсте.</p></div>
-      <div class="cu-f"><label>Ориентация</label><div id="cuOrient"></div></div>
-      <div class="cu-f"><label>Версия</label><div id="cuVer"></div><p class="cu-note" id="cuVerNote"></p></div>
-      <div class="cu-f"><label>Размер, см</label><div class="cu-sizes" id="cuSizes"></div>
-        <div class="cu-own" id="cuOwn" hidden><input id="cuW" type="number" inputmode="numeric" min="20" max="200"><span>×</span>
-          <input id="cuH" type="number" inputmode="numeric" min="20" max="200"><span>см</span></div>
-        <p class="cu-note err" id="cuOwnErr"></p></div>
-      <div class="cu-f" id="cuFrameF" hidden><label>Рама</label><div class="cu-frames" id="cuFrames"></div></div>
-      <div class="cu-f"><label>Изображение</label><div id="cuStyle"></div>
-        <p class="cu-note">Как есть — печатаем ваше изображение без изменений, без доплат. Стилизация — перерисуем в стиле наших картин, +300 грн.</p></div>
-      <div class="cu-how"><b>Как это работает</b>
-        <ol><li>Выберите ориентацию, версию и размер, нажмите «Оформить заказ».</li>
-          <li>Откроется чат с менеджером, заказ в нём уже написан — отправьте сообщение.</li>
-          <li>Пришлите изображение в этот чат файлом, а не фото: так оно не потеряет качество.</li>
-          <li>Менеджер подтвердит заказ и цену.</li></ol></div>
+    <div class="cu-panel">
+      <div class="cu-top"><span class="kind custom">CUSTOM</span><b>Ваша картина</b><div class="cu-dots" id="cuDots"></div></div>
+      <div class="cu-stepbox" id="cuStepBox"></div>
     </div>
-    <div class="cu-bar"><div><div class="price" id="cuPrice"></div><div class="cu-pn" id="cuPriceNote"></div></div><button class="buy" id="cuBuy">Оформить заказ</button></div>
+    <div class="cu-bar"><div><div class="price" id="cuPrice"></div><div class="cu-pn" id="cuPriceNote"></div></div><button class="buy" id="cuNext">Далее</button></div>
   </section>
 
   <!-- о нас -->
