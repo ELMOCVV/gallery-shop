@@ -225,15 +225,15 @@ def work_category(db: Session, title: str) -> int | None:
 
 
 VERSION_TEXTS = {
-    "стандарт": "Холст на деревянном подрамнике, без рамы. Сразу можно повесить на стену.",
-    "премиум": "Хлопковый холст, печать высокой чёткости, защитный лак и рама на выбор.",
+    "стандарт": "Печать на холсте с защитным лаковым покрытием, натянутом на деревянный подрамник. На обратной стороне предусмотрено надёжное крепление для подвеса. Поставляется без багетной рамки.",
+    "премиум": "Печать на хлопковом холсте с защитным лаковым покрытием. Идёт с багетной рамкой из дерева, рамки окрашены методом FOIL под высоким давлением. Повышенная детализация изображения, улучшенная чёткость пикселей и более насыщенная, яркая цветопередача. Оснащена надёжным металлическим креплением для подвеса.",
 }
 
 
 def version_texts_v2(db: Session):
-    """Один раз: описания версий одинаковой длины — карточки Стандарт и Премиум симметричны.
+    """Один раз (v3 — тексты заказчика от 14 декабря): стандартные описания Стандарта и Премиума.
     Дальше тексты правятся в админке (Типы и опции)."""
-    if db.get(Setting, "migr_version_texts_v2"):
+    if db.get(Setting, "migr_version_texts_v3"):
         return
     # фильтр в Python: SQLite не умеет без учёта регистра для кириллицы
     for o in [o for o in db.scalars(select(Option)) if o.name.strip().lower().startswith("верси")]:
@@ -241,12 +241,12 @@ def version_texts_v2(db: Session):
             t = VERSION_TEXTS.get(v.name.strip().lower())
             if t:
                 v.description = t
-    db.add(Setting(key="migr_version_texts_v2", value=True))
+    db.add(Setting(key="migr_version_texts_v3", value=True))
     db.commit()
 
 
 def number_frames(db: Session):
-    """Один раз: рамам — номера по порядку (1, 2, 3…), в заказе пишется «Рама 3»."""
+    """Один раз: рамкам — номера по порядку (1, 2, 3…), в заказе пишется «Рамка 3»."""
     if db.get(Setting, "migr_frame_numbers"):
         return
     for i, f in enumerate(db.scalars(select(Frame).order_by(Frame.sort, Frame.id)), 1):
@@ -493,7 +493,7 @@ def _price_item(db: Session, types: list, raw: dict):
         raise HTTPException(400, f"{product.title}: {err}")
     return {"product_id": product.id, "title": product.title, "type": ptype["name"], "price": price,
             "options": [[o["name"], v["name"]] for o, v in chosen],
-            # для сообщения менеджеру: размер он знает по картине, рама — по номеру
+            # для сообщения менеджеру: размер он знает по картине, рамка — по номеру
             "short": _short_opts(db, chosen),
             "promo": bool(raw.get("promo")), "gift": bool(raw.get("gift"))}
 
@@ -505,7 +505,7 @@ def _short_opts(db: Session, chosen: list) -> list[str]:
             continue
         if o.get("kind") == "frame" and v.get("frame_id"):
             fr = db.get(Frame, v["frame_id"])
-            out.append(f"Рама {fr.number}" if fr and fr.number else v["name"])
+            out.append(f"Рамка {fr.number}" if fr and fr.number else v["name"])
         else:
             out.append(v["name"])
     return out
@@ -555,7 +555,7 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
     cur = settings.get("currency", "грн")
     lines = []
     for n, it in enumerate(items, 1):
-        # «1. Sopranos №21 — Премиум, Рама 3 — 3000 грн»: без артикула и размера; тип — только если это не холст
+        # «1. Sopranos №21 — Премиум, Рамка 3 — 3000 грн»: без артикула и размера; тип — только если это не холст
         parts = ([it["type"]] if not it["type"].lower().startswith("холст") else []) + it["short"]
         price = "подарок по акции" if it["gift"] else f"{it['price']} {cur}"
         lines.append(f"{n}. {it['title']}{' — ' + ', '.join(parts) if parts else ''} — {price}")
