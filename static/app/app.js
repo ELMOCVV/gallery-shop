@@ -503,7 +503,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function openCustom() {
     if (!cuType()) return toast('Свою картину пока заказать нельзя');
     Object.assign(CU, CU_START, { done: {} });
-    cuStep = 0; haptic.tap(); openSheet('custom'); cuRender();
+    cuStep = 0; haptic.tap(); $('custom').classList.remove('kb'); openSheet('custom'); cuRender();
   }
   // две большие карточки с золотой рамкой выбора — как переключатель в каталоге. Пока не выбрано — ничего не подсвечено
   const pick = (k, cur, items) => { const on = CU.done[k] ? cur : null;
@@ -571,6 +571,12 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     $('cuPrice').innerHTML = !CU.done.ver ? `<small>от</small> ${money(cuMin())}` : p ? money(p) : `<span class="ask">${ICO.ask}Индивидуальный расчёт</span>`;
   }
   // превью: пока размер не выбран, горизонтальная и вертикальная — один и тот же холст, просто повёрнутый
+  // превью подстраивается под высоту экрана (телефон, клавиатура) — перерисовываем при изменении размера
+  if (window.ResizeObserver) { let raf = 0; new ResizeObserver(() => { if ($('custom').hidden) return; cancelAnimationFrame(raf); raf = requestAnimationFrame(cuDraw); })
+    .observe(document.querySelector('.cu-stage')); }
+  $('custom').addEventListener('focusin', e => { if (e.target.matches('input')) $('custom').classList.add('kb'); });
+  $('custom').addEventListener('focusout', e => { if (e.target.matches('input')) setTimeout(() => {
+    if (!$('custom').contains(document.activeElement) || !document.activeElement.matches('input')) { $('custom').classList.remove('kb'); } }, 60); });
   function cuDraw() {
     const c = { ...CU };
     if (!CU.done.size && !CU.own) { const [a, b] = cuCfg().sizes.h[CU.ver]; c.preview = CU.orient === 'h' ? [a, b] : [b, a]; }

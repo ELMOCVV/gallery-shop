@@ -836,3 +836,12 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
   .cu-step.fin .cu-sum-r { padding: 4px 0; line-height: 1.2; } .cu-step.fin .cu-sum-r b { font-size: 15.5px; }
   .cu-step.fin .cu-sum-t b { font-size: 20px; }
 }
+/* ===== телефон: всё помещается в экран — превью занимает то, что осталось, панель и низ — своей высоты ===== */
+.cu-stage { flex: 1 1 0; height: auto; min-height: 150px; }
+.cu-panel, .cu-panel:has(.cu-step.fin) { flex: none; overflow: visible; padding-bottom: 0; }
+.cu-panel:has(.cu-step.fin) .cu-stepbox { flex: none; overflow: visible; }
+.cu-foot { position: static; flex: none; }
+/* открыта клавиатура (свой размер): прячем превью и точки, остаются поля и «Далее» */
+#custom.kb .cu-stage, #custom.kb .cu-dots { display: none; }
+#custom.kb .cu-panel { padding-top: 8px; }
+.cu-pick small { line-height: 1.2; } .cu-pick button { align-content: center; }
