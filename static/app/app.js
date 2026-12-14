@@ -27,7 +27,7 @@
     },
   };
 
-  const S = { data: null, cat: null, sub: null, query: '', product: null, sel: {}, photo: null, img: null, mode: 'cart' };
+  const S = { data: null, cat: null, sub: null, query: '', kind: '', product: null, sel: {}, photo: null, img: null, mode: 'cart' };
   // без меню «Сохранить изображение» и перетаскивания картинок (скачать всё равно можно только с водяным знаком)
   document.addEventListener('contextmenu', e => { if (e.target.closest('img, canvas')) e.preventDefault(); });
   document.addEventListener('dragstart', e => { if (e.target.closest('img, canvas')) e.preventDefault(); });
@@ -149,7 +149,10 @@
 const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   // карточка как плитка категории: картина во всю карточку, название и цена прямо на ней
   // карточка: картина целиком на светлом фоне в плитке, название и цена под ней
-  const tileInner = (p, extra = '', price = null) => `<div class="pic">${extra}
+  // метка вида в углу карточки: картина на холсте — ART, постер — POSTER
+  const baseOf = p => ((typeOf(p) || {}).base === 'poster' ? 'poster' : 'canvas');
+  const kindTag = p => `<span class="kind ${baseOf(p)}">${baseOf(p) === 'poster' ? 'POSTER' : 'ART'}</span>`;
+  const tileInner = (p, extra = '', price = null) => `<div class="pic">${extra}${kindTag(p)}
       ${badgesOf(p).length ? `<span class="badge">${badgesOf(p).map(esc).join(' · ')}</span>` : ''}${p.thumb_url ? canvasFor(p) : ''}<div class="gl"></div></div>
       <div class="t">${esc(p.title)}</div><div class="p">${price ?? priceLine(p)}</div>`;
   const card = (p, i = 0, extra = '') => `<button class="card press" data-open="${p.id}" style="--i:${Math.min(i, 12)}">
@@ -325,11 +328,22 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   // ---------- вкладки ----------
   function showTab(t) {
     if (flip) closeCat();
-    document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+    const tabs = [...document.querySelectorAll('.tab')];
+    tabs.forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+    moveGlass(tabs.findIndex(b => b.dataset.tab === t));
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + t));
     if (t === 'cart') renderCart();
     if (t === 'catalog') observe($('grid'));
     window.scrollTo(0, 0);
+  }
+  // стеклянная капля под активной вкладкой: переезжает, по пути чуть растягивается — как в Telegram
+  let glassAt = 0;
+  function moveGlass(i) {
+    const g = $('tabGlass');
+    if (i < 0 || !g) return;
+    g.style.setProperty('--x', i);
+    if (i !== glassAt) { g.classList.remove('go'); void g.offsetWidth; g.classList.add('go'); }
+    glassAt = i;
   }
   $('tabs').onclick = e => { const b = e.target.closest('.tab'); if (b) { haptic.sel(); showTab(b.dataset.tab); } };
   document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) showTab(g.dataset.go); });
@@ -350,7 +364,9 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const catName = id => (S.data.categories.find(c => c.id === id) || {}).name || '';
     // ищем по названию, тегам (фильм/сериал/персонажи на трёх языках) и категории; все слова запроса должны найтись
     const words = q.split(' ').filter(Boolean);
+    renderKinds();
     const list = S.data.products.filter(p => {
+      if (S.kind && baseOf(p) !== S.kind) return false;
       if (!words.length) return inCategory(p);
       const hay = norm([p.title, p.tags || '', catName(p.category_id)].join(' '));
       return words.every(w => hay.includes(w));
@@ -361,6 +377,18 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   }
 
 
+  // «Все / Картины / Постеры» — только когда в каталоге есть и то и другое
+  function renderKinds() {
+    const has = new Set(S.data.products.map(baseOf)), box = $('kindChips');
+    if (has.size < 2) { box.innerHTML = ''; S.kind = ''; return; }
+    box.innerHTML = [['', 'Все'], ['canvas', 'Картины'], ['poster', 'Постеры']]
+      .map(([k, n]) => `<button class="chip${S.kind === k ? ' on' : ''}" data-kind="${k}">${n}</button>`).join('');
+  }
+  $('kindChips').onclick = e => {
+    const b = e.target.closest('[data-kind]');
+    if (!b || b.dataset.kind === S.kind) return;
+    haptic.sel(); S.kind = b.dataset.kind; renderGrid();
+  };
   $('searchInput').oninput = e => { S.query = e.target.value; $('searchClear').hidden = !S.query; renderGrid(); };
   $('searchClear').onclick = () => { $('searchInput').value = ''; S.query = ''; $('searchClear').hidden = true; renderGrid(); };
 

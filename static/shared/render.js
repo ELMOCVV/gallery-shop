@@ -179,6 +179,31 @@
     }
   }
 
+  // стекло поверх постера: рисуется до рамы, рама закрывает его края
+  function drawGlass(ctx, x, y, w, h, fw) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+    // ровный отсвет сверху вниз
+    let g = ctx.createLinearGradient(0, y, 0, y + h);
+    g.addColorStop(0, 'rgba(255,255,255,0.10)'); g.addColorStop(0.4, 'rgba(255,255,255,0.025)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+    // диагональный блик: две полосы с чёткими краями — так отражается окно в стекле
+    g = ctx.createLinearGradient(x, y, x + w, y + h);
+    [[0, 0], [0.19, 0], [0.195, 0.40], [0.27, 0.2], [0.275, 0], [0.31, 0], [0.313, 0.28], [0.34, 0.14], [0.343, 0], [1, 0]]
+      .forEach(([t, a]) => g.addColorStop(t, `rgba(255,255,255,${a})`));
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+    // тень от рамы на стекле: стекло утоплено в раму
+    const d = Math.max(2, fw * 0.45);
+    [[x, y, x, y + d, [x, y, w, d]], [x, y, x + d, y, [x, y, d, h]]].forEach(([x0, y0, x1, y1, r]) => {
+      const sg = ctx.createLinearGradient(x0, y0, x1, y1);
+      sg.addColorStop(0, 'rgba(0,0,0,0.22)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = sg; ctx.fillRect(...r);
+    });
+    ctx.restore();
+  }
+
   /**
    * Превью: картина + рамка + одна мягкая тень. Без нарисованных эффектов — чисто, как в мокапе.
    * Картина всегда крупная (размер показывается подписью), рисуется в полном разрешении экрана.
@@ -235,6 +260,9 @@
     // так между картиной и рамой не бывает светлой щели, даже если у файла светлый край
     const tuck = f && fw > 0 && mat === 0 ? Math.max(1, Math.round(fw * 0.12)) : 0;
     ctx.drawImage(st.img, cr.sx * k, cr.sy * k, cr.sw * k, cr.sh * k, X + fw + mat - tuck, Y + fw + mat - tuck, aw + 2 * tuck, ah + 2 * tuck);
+
+    // постер — под стеклом: лёгкий отсвет сверху, диагональный блик и тень от рамы на стекле
+    if (opts.base === 'poster' && f && fw > 0) drawGlass(ctx, X + fw, Y + fw, OW - 2 * fw, OH - 2 * fw, fw);
 
     // рамка
     if (f && fw > 0) {

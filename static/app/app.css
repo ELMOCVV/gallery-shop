@@ -481,3 +481,21 @@ body { padding-bottom: calc(96px + var(--safe-b)); }
 
 /* картины не сохраняются долгим нажатием и не перетаскиваются: защита от случайного «Сохранить изображение» */
 img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: none; -webkit-user-select: none; user-select: none; }
+
+/* стеклянная капля под активной вкладкой */
+.tab-glass { position: absolute; top: 7px; bottom: 7px; left: 6px; width: calc((100% - 12px) / 3); border-radius: 18px; pointer-events: none;
+  transform: translateX(calc(var(--x, 0) * 100%)); transition: transform .5s cubic-bezier(.34, 1.36, .5, 1);
+  background: linear-gradient(180deg, rgba(255,255,255,.13), rgba(255,255,255,.05));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.22), 0 4px 14px rgba(0,0,0,.25);
+  backdrop-filter: blur(8px) saturate(1.6); -webkit-backdrop-filter: blur(8px) saturate(1.6); }
+.tab-glass.go { animation: glassStretch .5s cubic-bezier(.3, .7, .4, 1); }
+@keyframes glassStretch { 0% { scale: 1 1; } 35% { scale: 1.18 .9; } 70% { scale: .97 1.03; } 100% { scale: 1 1; } }
+.tab { z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .tab-glass { transition: none; } .tab-glass.go { animation: none; } }
+
+/* метка ART / POSTER в углу карточки */
+.card .pic .kind { position: absolute; left: 10px; top: 10px; z-index: 2; height: 22px; padding: 0 8px; border-radius: 7px;
+  display: grid; place-items: center; font: 800 10.5px/1 Manrope, system-ui, sans-serif; letter-spacing: .12em;
+  color: #1a1408; background: rgba(255,255,255,.86); box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+.card .pic .kind.poster { color: #fff; background: rgba(20,18,15,.78); }
+#kindChips { padding-top: 2px; }

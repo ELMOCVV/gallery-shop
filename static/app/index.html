@@ -50,6 +50,7 @@
         <input id="searchInput" type="search" placeholder="Поиск" autocomplete="off" enterkeyhint="search">
         <button id="searchClear" class="link-btn" hidden>Очистить</button>
       </div>
+      <div class="chips" id="kindChips"></div>
       <div class="grid" id="grid"></div>
       <div class="empty" id="empty" hidden>Ничего не нашлось</div>
     </section>
@@ -62,6 +63,7 @@
   </main>
 
   <nav class="tabs" id="tabs">
+    <i class="tab-glass" id="tabGlass" aria-hidden="true"></i>
     <button class="tab on" data-tab="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg>Главная</button>
     <button class="tab" data-tab="catalog"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/></svg>Каталог</button>
     <button class="tab" data-tab="cart"><svg viewBox="0 0 24 24"><path d="M3 4.5h2.2l2.2 10a1.7 1.7 0 0 0 1.7 1.3h7.6a1.7 1.7 0 0 0 1.6-1.2L20.3 8H6.1"/><circle cx="9.6" cy="19.6" r="1.25"/><circle cx="17" cy="19.6" r="1.25"/></svg>Корзина<i class="dot" id="cartDot"></i></button>
