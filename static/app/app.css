@@ -525,7 +525,3 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 .links a.soc svg .in, .links a.soc svg .dot { fill: currentColor; stroke: none; }
 .links a.soc .ic img { width: 24px; height: 24px; display: block; }
 .links a.soc .ic svg.rv { width: 23px; height: 23px; }
-/* проба: логотип и название по центру кнопки, стрелка остаётся справа */
-.links a.soc { position: relative; justify-content: center; padding-right: 44px; padding-left: 44px; }
-.links a.soc .nm { flex: none; }
-.links a.soc::after { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); }
