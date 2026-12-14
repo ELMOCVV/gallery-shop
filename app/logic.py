@@ -14,7 +14,7 @@ DEFAULT_SETTINGS = {
     "manager": "",  # пусто = берём MANAGER_USERNAME из переменных
     "about": "",
     "links": [
-        {"title": "Telegram channel", "url": "https://t.me/woopiksegallery"},
+        {"title": "Telegram", "url": "https://t.me/woopiksegallery"},
         {"title": "TikTok", "url": "https://www.tiktok.com/@woopiksegallery"},
         {"title": "Отзывы", "url": "https://t.me/woopiksegallery/29"},
     ],

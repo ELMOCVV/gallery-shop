@@ -48,6 +48,8 @@ def startup():
     with SessionLocal() as db:
         shop_texts_v2(db)
     with SessionLocal() as db:
+        telegram_link_title(db)
+    with SessionLocal() as db:
         seed_tags(db)
     with SessionLocal() as db:
         rewatermark_all(db)
@@ -150,6 +152,17 @@ def shop_texts_v2(db: Session):
         else:
             db.add(Setting(key=k, value=DEFAULT_SETTINGS[k]))
     db.add(Setting(key="migr_texts_v2", value=True))
+    db.commit()
+
+
+def telegram_link_title(db: Session):
+    """Один раз: в «О нас» кнопка называется просто «Telegram», без «channel». Остальные ссылки не трогаем."""
+    if db.get(Setting, "migr_tg_title"):
+        return
+    cur = db.get(Setting, "links")
+    if cur and isinstance(cur.value, list):
+        cur.value = [{**l, "title": "Telegram"} if (l.get("title") or "").strip().lower() == "telegram channel" else l for l in cur.value]
+    db.add(Setting(key="migr_tg_title", value=True))
     db.commit()
 
 
