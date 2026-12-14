@@ -307,7 +307,6 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
 
   // ---------- переворот плитки в страницу категории ----------
   let flip = null;
-  const DUR = 720, EASE = 'cubic-bezier(.65,0,.25,1)';
   function catPage(info) {
     const items = catProducts(info.id);
     return `<div class="cp-hero" style="${info.cover ? `background-image:url('${info.cover}');background-position:${(info.fx ?? .5) * 100}% ${(info.fy ?? .5) * 100}%` : ''}"><button class="cp-back press" data-cpback aria-label="Назад">${ICON_BACK}</button></div>
@@ -317,56 +316,28 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       ${new Set(items.map(baseOf)).size > 1 ? segHtml('data-cpkind') : ''}
       <div class="grid" data-cpgrid>${items.map((p, i) => card(p, i + 3)).join('')}</div>`;
   }
+  // категория и «Другое» открываются листом снизу: без 3D-переворота — плавно и на старых iPhone
   function openOther(tile) {
+    if (flip) return;
     haptic.tap();
+    const isOther = 'other' in tile.dataset;
     const el = document.createElement('div');
     el.className = 'flip flat sheetup';
     Object.assign(el.style, { left: '0px', top: '0px', width: innerWidth + 'px', height: innerHeight + 'px' });
     el.innerHTML = `<div class="flip-in"><div class="face back"></div></div>`;
-    const back = el.querySelector('.back'); back.innerHTML = otherPage();
+    const back = el.querySelector('.back'); back.innerHTML = isOther ? otherPage() : catPage(catInfo(tile.dataset.cat));
     document.body.appendChild(el);
     lock();
     el.animate([{ opacity: 0, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    flip = { el, tile, back, catId: null, sub: null, light: true };
+    flip = { el, tile, back, catId: isOther ? null : tile.dataset.cat, sub: null, light: true };
+    observe(back);
     pushBack(closeCat);
   }
-  function openCat(tile) {
-    if (flip) return;
-    if ('other' in tile.dataset) return openOther(tile);
-    haptic.tap();
-    const isOther = 'other' in tile.dataset, info = isOther ? null : catInfo(tile.dataset.cat);
-    const r = tile.getBoundingClientRect();
-    const el = document.createElement('div');
-    el.className = 'flip';
-    const g0 = { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: '30px' };
-    const g1 = { left: '0px', top: '0px', width: innerWidth + 'px', height: innerHeight + 'px', borderRadius: '0px' };
-    Object.assign(el.style, g0);
-    el.innerHTML = `<div class="flip-in"><div class="face front"></div><div class="face back"></div></div>`;
-    const front = tile.cloneNode(true); front.removeAttribute('data-cat');
-    el.querySelector('.front').appendChild(front);
-    tile.querySelectorAll('canvas').forEach((cv, i) => { const d = front.querySelectorAll('canvas')[i]; d.width = cv.width; d.height = cv.height; d.getContext('2d').drawImage(cv, 0, 0); });
-    const back = el.querySelector('.back'); back.innerHTML = isOther ? otherPage() : catPage(info);
-    back.querySelectorAll('.grid .card').forEach(x => x.style.animationDelay = `calc(${DUR - 150}ms + var(--i) * 40ms)`);
-    document.body.appendChild(el);
-    tile.style.visibility = 'hidden';
-    lock();
-    el.animate([g0, g1], { duration: DUR, easing: EASE, fill: 'forwards' });
-    el.querySelector('.flip-in').animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(90deg) scale(1.04)', offset: .5 }, { transform: 'rotateY(180deg)' }],
-      { duration: DUR, easing: EASE, fill: 'forwards' }).onfinish = () => {
-        // после переворота — обычный плоский экран: Safari (Telegram на iPhone и Mac) «замерзает»,
-        // если прокручиваемая страница остаётся внутри 3D-слоя и поверх открывается карточка
-        Object.assign(el.style, g1);
-        el.getAnimations().forEach(a => a.cancel()); el.querySelector('.flip-in').getAnimations().forEach(a => a.cancel());
-        el.classList.add('flat');
-        observe(back);
-      };
-    flip = { el, tile, g1, back, catId: isOther ? null : tile.dataset.cat, sub: null };
-    pushBack(closeCat);
-  }
+  function openCat(tile) { return openOther(tile); }
   function openCatById(id) {
     showTab('home');
     const t = $('bento').querySelector(`[data-cat="${id}"]`) || $('bento').querySelector('[data-other]');
-    if (t) { t.scrollIntoView({ block: 'center' }); setTimeout(() => { openCat(t); if ('other' in t.dataset) setTimeout(() => openSubCat(+id), DUR + 50); }, 250); }
+    if (t) { t.scrollIntoView({ block: 'center' }); setTimeout(() => { openCat(t); if ('other' in t.dataset) setTimeout(() => openSubCat(+id), 320); }, 250); }
     else showTab('catalog');   // такой плитки на главной нет — показываем каталог
   }
   function closeCat() {
@@ -374,20 +345,9 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     flip.closing = true;
     if (flip.sub) { popBack(closeSubCat); flip.sub = null; }
     popBack(closeCat);
-    if (flip.light) {   // «Другое»: лист просто уезжает вниз
-      const { el } = flip;
-      el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(40px)' }], { duration: 220, easing: 'ease-in', fill: 'forwards' })
-        .onfinish = () => { el.remove(); unlock(); flip = null; };
-      return;
-    }
-    const { el, tile, g1 } = flip;
-    el.classList.remove('flat');   // обратно в 3D только на время переворота
-    const r = tile.getBoundingClientRect();
-    const g0 = { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: '30px' };
-    el.getAnimations().forEach(a => a.cancel()); el.querySelector('.flip-in').getAnimations().forEach(a => a.cancel());
-    el.animate([g1, g0], { duration: DUR, easing: EASE, fill: 'forwards' });
-    el.querySelector('.flip-in').animate([{ transform: 'rotateY(180deg)' }, { transform: 'rotateY(90deg) scale(1.04)', offset: .5 }, { transform: 'rotateY(0deg)' }],
-      { duration: DUR, easing: EASE, fill: 'forwards' }).onfinish = () => { tile.style.visibility = ''; el.remove(); unlock(); flip = null; };
+    const { el } = flip;   // лист просто уезжает вниз
+    el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(40px)' }], { duration: 220, easing: 'ease-in', fill: 'forwards' })
+      .onfinish = () => { el.remove(); unlock(); flip = null; };
   }
   $('bento').onclick = e => { const t = e.target.closest('.tile'); if (t) openCat(t); };
   document.addEventListener('click', e => {
