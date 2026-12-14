@@ -860,3 +860,24 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 .cu-nav.fin .cu-stepn { grid-column: 2; grid-row: 1; }
 .cu-panel:has(.cu-step.fin) .cu-stepbox { padding-top: 14px; }
 .cu-panel:has(.cu-step.fin) { padding-bottom: 14px; }
+/* ===== «Другое»: квадрат, за стеклом размытые обложки, три стеклянные точки ===== */
+.tile.other { grid-column: auto; grid-row: auto; }
+.tile.other .ob { position: absolute; inset: -12%; display: grid; grid-template-columns: 1fr 1fr; filter: blur(14px) saturate(1.15); transform: scale(1.05); }
+.tile.other .ob img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile.other .og { position: absolute; inset: 0; background: linear-gradient(160deg, rgba(255,255,255,.16), rgba(255,255,255,.04) 45%, rgba(0,0,0,.28));
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.4); }
+.tile.other .dots { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); display: flex; gap: 9px; }
+.tile.other .dots i { width: 18px; height: 18px; border-radius: 50%; background: rgba(255,255,255,.22); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.55), inset 0 2px 3px rgba(255,255,255,.45), 0 4px 10px rgba(0,0,0,.25); }
+/* страница «Все категории» */
+.op-h { position: relative; padding: calc(16px + var(--safe-t, 0px)) 16px 8px; display: grid; grid-template-columns: 44px 1fr; column-gap: 12px; align-items: center; }
+.op-h .cp-back { position: static; grid-row: span 2; }
+.op-h h1 { margin: 0; font: 800 24px/1.1 Manrope, system-ui, sans-serif; } .op-h p { margin: 2px 0 0; color: var(--muted); font-size: 13.5px; }
+.ogrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 10px 16px 0; }
+.otile { position: relative; aspect-ratio: 1; border-radius: 24px; overflow: hidden; border: 0; padding: 0; text-align: left; color: #fff; background: #221e1a;
+  box-shadow: 0 10px 24px rgba(0,0,0,.4), inset 0 0 0 1px rgba(255,255,255,.16); animation: vin .45s var(--ease) both; animation-delay: calc(var(--i) * 30ms); }
+.otile .ti { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.otile .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,.75) 100%); }
+.otile .lb { position: absolute; left: 14px; right: 14px; bottom: 12px; } .otile .lb b { display: block; font: 800 16.5px/1.15 Manrope, system-ui, sans-serif; text-shadow: 0 2px 12px rgba(0,0,0,.5); }
+.otile .cnt { top: 10px; right: 10px; min-width: 30px; height: 30px; font-size: 12px; }
+.face.back.swap > * { animation: cuFade .32s ease both; }

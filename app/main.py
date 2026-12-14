@@ -59,6 +59,10 @@ def startup():
         number_frames(db)
     with SessionLocal() as db:
         version_texts_v2(db)
+    with SessionLocal() as db:
+        home_categories(db)
+    with SessionLocal() as db:
+        poster_white_frame(db)
 
 
 @app.on_event("startup")
@@ -245,6 +249,53 @@ def version_texts_v2(db: Session):
     db.commit()
 
 
+def home_categories(db: Session):
+    """Один раз: на главной — первые четыре категории по порядку, остальные уходят в «Другое».
+    Дальше хозяин сам отмечает в админке, какие плитки показывать."""
+    if db.get(Setting, "migr_home_cats"):
+        return
+    cats = db.scalars(select(Category).where(Category.parent_id.is_(None)).order_by(Category.sort, Category.id)).all()
+    for i, c in enumerate(cats):
+        c.on_home = i < 4
+    db.add(Setting(key="migr_home_cats", value=True))
+    db.commit()
+
+
+def poster_white_frame(db: Session):
+    """Один раз: белая рамка постера — копия чёрной (та же картинка рамки, те же размеры), перекрашенная в белый.
+    Вариант «Белая» у постеров смотрит на неё и включается у всех постеров."""
+    if db.get(Setting, "migr_poster_white"):
+        return
+    types = {t.id: t for t in db.scalars(select(ProductType))}
+    poster_ids = [t.id for t in types.values() if (t.base or "") == "poster"]
+    fopt = db.scalars(select(Option).where(Option.type_id.in_(poster_ids), Option.kind == "frame")).first() if poster_ids else None
+    vals = db.scalars(select(OptionValue).where(OptionValue.option_id == fopt.id)).all() if fopt else []
+    black_v = next((v for v in vals if v.frame_id and "чёрн" in v.name.lower()), None)
+    white_v = next((v for v in vals if "бел" in v.name.lower()), None)
+    black = db.get(Frame, black_v.frame_id) if black_v else None
+    if not (black and white_v):
+        db.add(Setting(key="migr_poster_white", value=True)); db.commit()
+        return
+    key = None
+    if black.kind == "photo" and black.texture_key:
+        got = storage.get(black.texture_key)
+        if got:
+            key = images.recolor_frame_white(got[0])
+    from sqlalchemy import func
+    num = (db.scalar(select(func.max(Frame.number))) or 0) + 1
+    white = Frame(name="Рамка белая", kind=black.kind if key else "color", slice_px=black.slice_px, color="#eeebe5",
+                  texture_key=key, width_cm=black.width_cm, mat_cm=black.mat_cm, glass=black.glass, number=num,
+                  sort=(db.scalar(select(func.max(Frame.sort))) or 0) + 1)
+    db.add(white); db.flush()
+    white_v.frame_id = white.id
+    for p in db.scalars(select(Product).where(Product.type_id.in_(poster_ids))):
+        ev = list(p.enabled_values or [])
+        if black_v.id in ev and white_v.id not in ev:
+            p.enabled_values = ev + [white_v.id]
+    db.add(Setting(key="migr_poster_white", value=True))
+    db.commit()
+
+
 def number_frames(db: Session):
     """Один раз: рамкам — номера по порядку (1, 2, 3…), в заказе пишется «Рамка 3»."""
     if db.get(Setting, "migr_frame_numbers"):
@@ -304,7 +355,8 @@ def migrate():
                 "admins": {"token_version": "INTEGER DEFAULT 0"},
                 "frames": {"slice_px": "INTEGER", "number": "INTEGER"},
                 "categories": {"cover_key": "VARCHAR(300)", "tile": "VARCHAR(8) DEFAULT 'sq'", "cover_product_id": "INTEGER",
-                               "cover_x": "FLOAT DEFAULT 0.5", "cover_y": "FLOAT DEFAULT 0.5", "cover_zoom": "FLOAT DEFAULT 1"},
+                               "cover_x": "FLOAT DEFAULT 0.5", "cover_y": "FLOAT DEFAULT 0.5", "cover_zoom": "FLOAT DEFAULT 1",
+                               "on_home": "BOOLEAN DEFAULT FALSE"},
                 "promos": {"kind": "VARCHAR(20) DEFAULT 'banner'", "pic1_id": "INTEGER", "pic2_id": "INTEGER"},
                 "orders": {"items": "JSON", "status": "VARCHAR(12) DEFAULT 'new'", "status_at": "TIMESTAMP", "note": "TEXT DEFAULT ''",
                            "promo_code": "VARCHAR(40) DEFAULT ''", "discount": "INTEGER DEFAULT 0"}}

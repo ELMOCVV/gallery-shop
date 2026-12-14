@@ -27,6 +27,7 @@ class Category(Base):
     cover_x: Mapped[float] = mapped_column(Float, default=0.5)         # точка кадра 0..1
     cover_y: Mapped[float] = mapped_column(Float, default=0.5)
     cover_zoom: Mapped[float] = mapped_column(Float, default=1.0)      # 1..3
+    on_home: Mapped[bool] = mapped_column(Boolean, default=False)      # плитка на главной; остальные — в «Другое»
 
 
 class Frame(Base):

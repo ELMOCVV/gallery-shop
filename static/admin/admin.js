@@ -567,10 +567,13 @@
   const tileSeg = (cur, attr) => `<div class="seg">${TILES.map(([k, n]) => `<button class="${k === cur ? 'on' : ''}" ${attr}="${k}" title="${n}"><i class="sh ${k}"></i>${n}</button>`).join('')}</div>`;
   function catPreview() {
     // пустые категории покажем призраком — видно, куда встанут, но на главной их нет, пока не добавлены картины
-    const list = catsV().filter(c => !c.parent_id && c.is_active);
+    const all = catsV().filter(c => !c.parent_id && c.is_active);
+    const list = all.filter(c => c.on_home);
     const empty = list.filter(c => !catCount(c)).length;
+    const rest = all.filter(c => catCount(c)).length - list.filter(c => catCount(c)).length;
     return `<div class="phone"><div class="ph-h">Категории</div><div class="pbento">${list.map(c => catCount(c) ? ptile(c)
-      : `<div class="ptile ${c.tile || 'sq'} ghost"><div class="plb"><b>${esc(c.name)}</b><span>пусто — на главной не видно</span></div></div>`).join('')}</div></div>
+      : `<div class="ptile ${c.tile || 'sq'} ghost"><div class="plb"><b>${esc(c.name)}</b><span>пусто — на главной не видно</span></div></div>`).join('')}
+      ${rest > 0 ? `<div class="ptile sq pother"><div class="pdots"><i></i><i></i><i></i></div><div class="pcnt">${all.filter(c => catCount(c)).length}</div><div class="plb"><b>Другое</b></div></div>` : ''}</div></div>
       <p class="muted" style="margin-top:8px">${empty ? 'Пунктирные плитки — категории без картин: на главной они появятся, когда добавите картины (кнопка «Картины» в строке). ' : ''}Скрытые категории здесь не показаны.</p>`;
   }
   const drawCatPreview = () => { const el = $('catPrev'); if (el) el.innerHTML = catPreview(); };
@@ -586,10 +589,12 @@
           <span>${catCount(c) ? `Картины: ${catCount(c)} — изменить` : 'Пусто — добавить картины'}</span></button></div>
       <div class="cact"><button class="btn sm sec" data-cover="${c.id}">Обложка</button>
         <label class="check"><input type="checkbox" data-cvis="${c.id}" ${c.is_active ? 'checked' : ''}>видна</label>
+        <label class="check"><input type="checkbox" data-chome="${c.id}" ${c.on_home ? 'checked' : ''}>на главной</label>
         <button class="btn danger" data-del="categories:${c.id}" data-confirm="Удалить «${esc(c.name)}»? Картины останутся без категории.">Удалить</button></div></div>`;
     return `<div class="head"><h2>Категории</h2></div>
       <p class="muted" style="margin-top:-8px">Категория — это фильм или сериал. Новая картина сама попадает в категорию по названию
-        («Breaking Bad №5» → «Breaking Bad»), если не выбрать другую. Размер плитки и обложка меняются здесь, превью показывает, как это будет на главной.</p>
+        («Breaking Bad №5» → «Breaking Bad»), если не выбрать другую. Размер плитки и обложка меняются здесь, превью показывает, как это будет на главной.
+        Галочка «на главной» — плитка видна на главной; остальные категории открываются через плитку «Другое» (в ней — все категории).</p>
       <div class="cat-wrap"><div>
         <div class="panel" data-row><div class="row">
           <input data-f="name" placeholder="Новая категория, например: Pulp Fiction" style="flex:1;min-width:200px">
@@ -632,6 +637,8 @@
       const n = e.target.closest('[data-cname]'), v = e.target.closest('[data-cvis]');
       if (n && n.value.trim()) catSave(n.dataset.cname, { name: n.value.trim() });
       if (v) { v.closest('.cat2').classList.toggle('off', !v.checked); catSave(v.dataset.cvis, { is_active: v.checked }); }
+      const hm = e.target.closest('[data-chome]');
+      if (hm) catSave(hm.dataset.chome, { on_home: hm.checked });
     };
     const list = m.querySelector('.cat-list');
     list.addEventListener('localorder', e => { const o = e.detail; const cur = D.categories.slice().sort((a, b) => a.sort - b.sort || a.id - b.id).map(c => c.id);

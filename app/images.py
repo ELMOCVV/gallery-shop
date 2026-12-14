@@ -225,3 +225,20 @@ def rewatermark(orig_key: str, folder: str = "products") -> dict | None:
         "large_key": storage.put(f"{base}/large.jpg", _jpeg(watermark(_resized(rgb, LARGE)))),
         "thumb_key": storage.put(f"{base}/thumb.jpg", _jpeg(watermark(_resized(rgb, THUMB)), 82)),
     }
+
+
+def recolor_frame_white(data: bytes) -> str:
+    """Рамка-фото (PNG/WEBP с прозрачным окном) → та же рамка в белом: светотень сохраняем, цвет — тёплый белый."""
+    img = Image.open(io.BytesIO(data)).convert("RGBA")
+    a = np.asarray(img).astype(np.float32)
+    alpha = a[..., 3]
+    lum = a[..., :3].mean(axis=2)
+    m = alpha > 0
+    mean = float(lum[m].mean()) if m.any() else 40.0
+    shade = np.clip(lum - mean, -60, 120)                       # объём профиля: тени и блики чёрной рамки
+    base = np.array([238, 235, 229], np.float32)
+    rgb = np.clip(base[None, None, :] + shade[..., None] * 0.55, 0, 255)
+    out = Image.fromarray(np.dstack([rgb, alpha]).astype(np.uint8), "RGBA")
+    buf = io.BytesIO()
+    out.save(buf, "WEBP", quality=92, method=6, alpha_quality=100)
+    return storage.put(f"frames/{uuid.uuid4().hex}.webp", buf.getvalue())

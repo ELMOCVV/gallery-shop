@@ -216,7 +216,13 @@
     const cw = canvas.clientWidth, ch = canvas.clientHeight;
     const tex = opts.frame && (opts.frame.kind === 'texture' || opts.frame.kind === 'photo') ? await loadImage(opts.frame.texture_url) : null;
 
-    const [Wcm, Hcm] = orient(opts.size, img);
+    let [Wcm, Hcm] = orient(opts.size, img);
+    // постер не обрезаем и не растягиваем: длинная сторона — по размеру, короткая — по пропорции самой картинки,
+    // рамка той же толщины просто становится длиннее или короче
+    if (opts.base === 'poster' && img.width && img.height) {
+      const L = Math.max(Wcm, Hcm), r = img.width / img.height;
+      if (r >= 1) { Wcm = L; Hcm = L / r; } else { Hcm = L; Wcm = L * r; }
+    }
     const f = opts.frame;
     const fcm = f ? (+f.width_cm || 0) : 0, mcm = f ? (+f.mat_cm || 0) : 0;
     const OWcm = Wcm + 2 * (fcm + mcm), OHcm = Hcm + 2 * (fcm + mcm);

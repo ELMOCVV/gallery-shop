@@ -232,14 +232,55 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   const TILE_CLS = { sq: '', wide: 'wide', tall: 'tall', big: 'big' };
   function renderBento() {
     // категории — это фильмы и сериалы; размер плиток и порядок задаются в админке. «Новинок» больше нет
-    const tiles = tops().filter(c => catProducts(c.id).length).map(c => ({ id: c.id }));
+    // на главной — только отмеченные хозяином; остальные (и все вместе) — в плитке «Другое»
+    const all = tops().filter(c => catProducts(c.id).length);
+    const marked = all.filter(c => c.on_home);
+    const home = marked.length ? marked : all.slice(0, 4);
+    const tiles = home.map(c => ({ id: c.id }));
+    const other = all.length > home.length ? otherTile(all.filter(c => !home.includes(c)), all.length, tiles.length) : '';
     $('bento').innerHTML = tiles.map((t, i) => {
       const info = catInfo(t.id), n = catProducts(t.id).length;
       const cls = t.id === 'new' ? 'wide wall' : TILE_CLS[info.tile] || '';
       const art = t.id === 'new' ? catProducts('new').slice(0, 2).map((p, k) => `<canvas data-pid="${p.id}" style="left:${k ? 58 : 6}%;width:${k ? 36 : 58}%"></canvas>`).join('') : '';
       return `<button class="tile ${cls}${info.name.length > 13 ? ' long' : ''}" data-cat="${t.id}" style="--d:${(i * 1.3).toFixed(1)}s">${t.id === 'new' ? art : coverImg(info)}
         <div class="shade"></div><div class="gl"></div><div class="cnt">${n}</div><div class="lb"><b>${esc(info.name)}</b></div></button>`;
-    }).join('');
+    }).join('') + other;
+  }
+  // «Другое»: всегда квадрат — за стеклом размытые обложки других фильмов, по центру три стеклянные точки
+  function otherTile(rest, total, i) {
+    const pics = rest.concat(tops()).map(c => catInfo(c.id).cover).filter(Boolean).filter((u, k, a) => a.indexOf(u) === k).slice(0, 4);
+    return `<button class="tile other" data-other style="--d:${(i * 1.3).toFixed(1)}s">
+      <div class="ob">${pics.map(u => `<img src="${u}" alt="" loading="lazy">`).join('')}</div><div class="og"></div>
+      <div class="dots"><i></i><i></i><i></i></div><div class="cnt">${total}</div><div class="lb"><b>Другое</b></div></button>`;
+  }
+  // страница «Другое»: все категории квадратиками — то же стекло, без блика
+  function otherPage() {
+    const list = tops().filter(c => catProducts(c.id).length);
+    return `<div class="op-h"><button class="cp-back press" data-cpback aria-label="Назад">${ICON_BACK}</button>
+        <h1>Все категории</h1><p>${list.length} ${plural(list.length, 'фильм и сериал', 'фильма и сериала', 'фильмов и сериалов')}</p></div>
+      <div class="ogrid">${list.map((c, i) => { const info = catInfo(c.id);
+        return `<button class="otile press" data-ocat="${c.id}" style="--i:${i}">${coverImg(info)}<div class="shade"></div>
+          <div class="cnt">${catProducts(c.id).length}</div><div class="lb"><b>${esc(info.name)}</b></div></button>`; }).join('')}</div>`;
+  }
+  function openSubCat(id) {
+    if (!flip || flip.sub) return;
+    haptic.tap();
+    const back = flip.back;
+    flip.sub = { scroll: back.scrollTop };
+    flip.catId = id;
+    delete back.dataset.sub; delete back.dataset.kind;
+    back.innerHTML = catPage(catInfo(id)); back.scrollTop = 0;
+    back.classList.add('swap'); setTimeout(() => back.classList.remove('swap'), 400);
+    observe(back);
+    pushBack(closeSubCat);
+  }
+  function closeSubCat() {
+    if (!flip || !flip.sub) return;
+    popBack(closeSubCat);
+    const back = flip.back, y = flip.sub.scroll;
+    flip.sub = null; flip.catId = null;
+    back.innerHTML = otherPage(); back.scrollTop = y;
+    back.classList.add('swap'); setTimeout(() => back.classList.remove('swap'), 400);
   }
 
   // появление блоков при прокрутке
@@ -268,7 +309,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function openCat(tile) {
     if (flip) return;
     haptic.tap();
-    const info = catInfo(tile.dataset.cat);
+    const isOther = 'other' in tile.dataset, info = isOther ? null : catInfo(tile.dataset.cat);
     const r = tile.getBoundingClientRect();
     const el = document.createElement('div');
     el.className = 'flip';
@@ -279,7 +320,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const front = tile.cloneNode(true); front.removeAttribute('data-cat');
     el.querySelector('.front').appendChild(front);
     tile.querySelectorAll('canvas').forEach((cv, i) => { const d = front.querySelectorAll('canvas')[i]; d.width = cv.width; d.height = cv.height; d.getContext('2d').drawImage(cv, 0, 0); });
-    const back = el.querySelector('.back'); back.innerHTML = catPage(info);
+    const back = el.querySelector('.back'); back.innerHTML = isOther ? otherPage() : catPage(info);
     back.querySelectorAll('.grid .card').forEach(x => x.style.animationDelay = `calc(${DUR - 150}ms + var(--i) * 40ms)`);
     document.body.appendChild(el);
     tile.style.visibility = 'hidden';
@@ -294,18 +335,19 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
         el.classList.add('flat');
         observe(back);
       };
-    flip = { el, tile, g1, back };
+    flip = { el, tile, g1, back, catId: isOther ? null : tile.dataset.cat, sub: null };
     pushBack(closeCat);
   }
   function openCatById(id) {
     showTab('home');
-    const t = $('bento').querySelector(`[data-cat="${id}"]`);
-    if (t) { t.scrollIntoView({ block: 'center' }); setTimeout(() => openCat(t), 250); }
+    const t = $('bento').querySelector(`[data-cat="${id}"]`) || $('bento').querySelector('[data-other]');
+    if (t) { t.scrollIntoView({ block: 'center' }); setTimeout(() => { openCat(t); if ('other' in t.dataset) setTimeout(() => openSubCat(+id), DUR + 50); }, 250); }
     else showTab('catalog');   // такой плитки на главной нет — показываем каталог
   }
   function closeCat() {
     if (!flip || flip.closing) return;
     flip.closing = true;
+    if (flip.sub) { popBack(closeSubCat); flip.sub = null; }
     popBack(closeCat);
     const { el, tile, g1 } = flip;
     el.classList.remove('flat');   // обратно в 3D только на время переворота
@@ -319,14 +361,16 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   $('bento').onclick = e => { const t = e.target.closest('.tile'); if (t) openCat(t); };
   document.addEventListener('click', e => {
     if (!flip) return;
-    if (e.target.closest('[data-cpback]')) return closeCat();
+    if (e.target.closest('[data-cpback]')) return flip.sub ? closeSubCat() : closeCat();
+    const oc = e.target.closest('[data-ocat]');
+    if (oc) return openSubCat(+oc.dataset.ocat);
     // фильтры внутри категории: подкатегория и «Картины / Постеры» — вместе
     const ch = e.target.closest('[data-cpsub], [data-cpkind]');
     if (ch) {
       const st = flip.back.dataset;
       if ('cpsub' in ch.dataset) { ch.parentNode.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === ch)); st.sub = ch.dataset.cpsub; }
       else { if (ch.dataset.cpkind === (st.kind || '')) return; haptic.sel(); st.kind = ch.dataset.cpkind; segSet(ch.closest('.seg'), st.kind); }
-      let items = st.sub ? S.data.products.filter(p => p.category_id === +st.sub) : catProducts(catInfo(flip.tile.dataset.cat).id);
+      let items = st.sub ? S.data.products.filter(p => p.category_id === +st.sub) : catProducts(catInfo(flip.catId).id);
       if (st.kind) items = items.filter(p => baseOf(p) === st.kind);
       const g = flip.back.querySelector('[data-cpgrid]');
       g.innerHTML = items.map((p, i) => card(p, i)).join('') || '<div class="empty" style="grid-column:1/-1">Пока пусто</div>';
