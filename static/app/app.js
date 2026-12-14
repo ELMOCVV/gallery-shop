@@ -803,13 +803,16 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function renderParams() {
     const p = S.product, t = typeOf(p);
     if (!t) { $('params').innerHTML = ''; return; }
-    const btns = visOpts().filter(({ option: o }) => (SIZE_PICK || kindOf(o) !== 'size') && !(S.mode === 'gift' && kindOf(o) !== 'size'))
+    // кнопка — только где есть из чего выбирать: один вариант (размер холста, единственная рамка постера) выбран сам
+    const btns = visOpts().filter(({ option: o, values }) => values.length > 1 && (SIZE_PICK || kindOf(o) !== 'size' || values.length > 1)
+      && !(S.mode === 'gift' && kindOf(o) !== 'size'))
       .map(({ option: o, values }) => {
         const cur = values.find(v => v.id === S.sel[o.id]), k = kindOf(o);
         const label = k === 'frame' ? 'Рамка' : o.name, val = cur ? (k === 'frame' ? shortName(cur) : cur.name) : 'Выберите';
         return `<button class="prm ${cur ? '' : 'need'}" data-o="${o.id}"><span>${esc(label)}</span><b>${esc(val)}</b></button>`;
       }).join('');
-    const sz = sizeInfo(), szHtml = sz ? `<div class="szinfo"><span>Размер</span><b>${esc(sz)}</b></div>` : '';
+    const sizeBtn = visOpts().some(({ option: o, values }) => kindOf(o) === 'size' && values.length > 1);
+    const sz = sizeBtn ? '' : sizeInfo(), szHtml = sz ? `<div class="szinfo"><span>Размер</span><b>${esc(sz)}</b></div>` : '';
     // нет кнопок настроек (подарок) — размер встаёт рядом с названием, без пустой строки
     $('params').innerHTML = btns ? btns + szHtml : '';
     $('titleSize').innerHTML = btns ? '' : szHtml;
