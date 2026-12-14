@@ -75,6 +75,8 @@
   let cart = store.get(CART_KEY) || [];   // [{product_id, sel, promo?, gift?}]
   const saveCart = () => store.set(CART_KEY, cart);
   function itemInfo(it) {
+    // «Ваша картина» — своя цена и параметры; свой размер — цену назовёт менеджер (ask), в сумму и акцию не входит
+    if (it.custom) { const pr = cuPriceOf(it.custom); return { p: CUSTOM_P, t: { name: 'Холст' }, price: pr || 0, ask: !pr, names: cuNames(it.custom), custom: true }; }
     const p = prod(it.product_id), t = p && typeOf(p);
     if (!p || !t) return null;
     const price = Shop.price(t, p, it.sel || {});
@@ -132,7 +134,7 @@
   }), { rootMargin: '200px' }) : null;
   function observe(root) { root.querySelectorAll('canvas[data-pid], canvas[data-cu]').forEach(c => lazy ? lazy.observe(c) : paint(c)); }
   async function paint(cv, big) {
-    if ('cu' in cv.dataset) return Mockup.render(cv, { img: cuPlaceholder('h'), base: 'canvas', size: { width_cm: 40, height_cm: 30 }, frame: null, thumb: true });
+    if ('cu' in cv.dataset) return cuRenderInto(cv, cv.dataset.cu ? JSON.parse(cv.dataset.cu) : { orient: 'h', ver: 'std', style: 'asis' }, { thumb: true });
     const p = prod(cv.dataset.pid), t = p && typeOf(p);
     if (!p) return;
     const img = await Mockup.loadImage(big ? (p.large_url || p.image_url) : (p.thumb_url || p.image_url));
@@ -416,12 +418,17 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   });
 
   // ======================= ВАША КАРТИНА =======================
-  // Первая карточка каталога (в любом фильтре и разделе каталога, кроме поиска): человек собирает свой холст —
-  // ориентация и версия задают размер (или свой), стилизация +300 грн. Изображение присылает менеджеру файлом.
-  // Размеры, цены и доплата — по умолчанию отсюда, админка сможет поменять через настройку custom
+  // Первая карточка каталога (в любом фильтре и разделе каталога, кроме поиска). Мастер по шагам: ориентация → версия →
+  // рамка (у Премиума) → размер → изображение → итог. Готовая картина ложится в корзину со всеми параметрами
+  // и участвует в акции 1+1=3 как обычная. Изображение человек присылает менеджеру файлом после заказа.
+  // Размеры, цены и доплата — по умолчанию отсюда; админка сможет поменять через настройку custom
   const CU_DEF = {
-    sizes: { h: { std: [70, 50], prem: [80, 60] }, v: { std: [55, 65], prem: [65, 75] } },   // ширина × высота, см
+    sizes: { h: { std: [70, 50], prem: [80, 60] }, v: { std: [55, 65], prem: [65, 75] } },   // ширина × высота, см; у Премиума — вместе с рамкой
     prices: { std: 1500, prem: 3000 }, style: 300,
+  };
+  const CU_STYLE = {
+    asis: ['Без изменений', 'Печатаем ваше изображение как есть — без изменений и без доплат.'],
+    art: ['Кастом', 'Доработаем изображение: перерисуем в стиле наших картин, улучшим качество и детализацию, сделаем цвета насыщеннее и ярче.'],
   };
   const cuCfg = () => ({ ...CU_DEF, ...(S.data.settings.custom || {}) });
   const CU_START = { orient: 'h', ver: 'std', own: false, w: 100, h: 70, style: 'asis', frame: null };
@@ -429,16 +436,18 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   const cuType = () => S.data.types.find(t => t.base !== 'poster' && t.options.some(o => o.kind === 'size'));
   const cuOpt = (t, test) => t && t.options.find(test);
   const isPrem = v => v && /прем/i.test(v.name);
-  const cuVerValue = () => { const vr = cuOpt(cuType(), o => /верси/i.test(o.name)); return vr && vr.values.find(v => isPrem(v) === (CU.ver === 'prem')); };
-  const cuFixed = () => cuCfg().sizes[CU.orient][CU.ver];
-  const cuSize = () => CU.own ? [CU.w, CU.h] : cuFixed();
-  // цена: своя версия по своей цене; свой размер — по площади от размера этой версии, округлено до 50, не дешевле базовой
-  function cuPrice() {
-    const c = cuCfg(), base = c.prices[CU.ver], [fw, fh] = cuFixed(), [w, h] = cuSize();
-    const v = CU.own ? Math.max(base, Math.round(base * (w * h) / (fw * fh) / 50) * 50) : base;
-    return { v: v + (CU.style === 'art' ? c.style : 0), exact: !CU.own };
-  }
+  const cuVerValue = (ver = CU.ver) => { const vr = cuOpt(cuType(), o => /верси/i.test(o.name)); return vr && vr.values.find(v => isPrem(v) === (ver === 'prem')); };
+  const cuFrameOf = c => (c.ver === 'prem' && c.frame && S.data.frames.find(f => f.id === +c.frame)) || null;
+  const cuSizeOf = c => c.own ? [c.w, c.h] : cuCfg().sizes[c.orient][c.ver];
+  // цена одной «Вашей картины»: стандартный размер — по таблице (+ доплата за кастом); свой размер — цену назовёт менеджер
+  const cuPriceOf = c => c.own ? null : cuCfg().prices[c.ver] + (c.style === 'art' ? cuCfg().style : 0);
   const cuMin = () => Math.min(...Object.values(cuCfg().prices));
+  // что писать о картине в корзине и менеджеру
+  function cuNames(c) {
+    const vr = cuVerValue(c.ver), f = cuFrameOf(c), [w, h] = cuSizeOf(c);
+    return [vr ? vr.name : (c.ver === 'prem' ? 'Премиум' : 'Стандарт'), f && f.name, `${w}×${h} см${c.own ? ' (свой размер)' : ''}`, CU_STYLE[c.style][0]].filter(Boolean);
+  }
+  const CUSTOM_P = { id: 'custom', title: 'Ваша картина' };
 
   // заглушка: чёрный холст с большим белым вопросом — рисуется кодом, файлов не нужно
   const cuArt = {};
@@ -456,13 +465,22 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     x.fillStyle = '#f6f1e7'; x.fillText('?', W / 2, H / 2 + Math.min(W, H) * .02);
     return (cuArt[o] = c);
   }
+  // превью «Вашей картины» в любом холсте (каталог, корзина, рамки): сама картина одного размера, рамка — снаружи
+  function cuRenderInto(cv, c, opts = {}) {
+    const [w, h] = c.preview || cuSizeOf(c), cfg = cuCfg();
+    const band = c.ver === 'prem' && !c.own ? Math.max(0, (cfg.sizes.h.prem[0] - cfg.sizes.h.std[0]) / 2) : 0;
+    const aw = Math.max(10, w - 2 * band), ah = Math.max(10, h - 2 * band);
+    const reserve = Math.max(band, ...S.data.frames.map(f => (+f.width_cm || 0) + (+f.mat_cm || 0)));
+    return Mockup.render(cv, { img: cuPlaceholder(aw >= ah ? 'h' : 'v'), base: 'canvas', size: { width_cm: aw, height_cm: ah },
+      frame: cuFrameOf(c), reserveCm: reserve, ...opts });
+  }
   // карточка в каталоге
   const customCard = () => `<button class="card press cu-card" data-custom style="--i:0"><div class="pic"><span class="kind custom">CUSTOM</span>
       <canvas data-cu></canvas><div class="gl"></div></div><div class="t">Ваша картина</div>
     <div class="p"><small>от</small> ${money(cuMin())}</div></button>`;
   document.addEventListener('click', e => { if (e.target.closest('[data-custom]')) openCustom(); });
 
-  // экран настройки — по шагам: один вопрос и две большие карточки, превью сверху меняется сразу
+  // ---------- мастер ----------
   const ICO = {
     h: '<svg viewBox="0 0 48 48"><rect x="6" y="13" width="36" height="24" rx="3"/></svg>',
     v: '<svg viewBox="0 0 48 48"><rect x="12" y="6" width="24" height="36" rx="3"/></svg>',
@@ -472,61 +490,53 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     own: '<svg viewBox="0 0 48 48"><path d="M10 38 38 10M30 10h8v8M18 38h-8v-8"/></svg>',
     asis: '<svg viewBox="0 0 48 48"><rect x="7" y="10" width="34" height="28" rx="3"/><circle cx="31" cy="19" r="3"/><path d="M7 32l10-10 8 8 5-5 11 11"/></svg>',
     art: '<svg viewBox="0 0 48 48"><path d="M30 8l10 10-18 18H12V26Z"/><path d="M26 12l10 10M12 36c-3 0-5 2-5 5"/></svg>',
+    info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
   };
-  const CU_STYLE = {
-    asis: 'Печатаем ваше изображение как есть — без изменений и без доплат.',
-    art: 'Доработаем изображение: перерисуем в стиле наших картин, улучшим качество и детализацию, сделаем цвета насыщеннее и ярче.',
-  };
-  let cuStep = 0, cuDir = 1;
-  const cuSteps = () => ['orient', 'ver', ...(CU.ver === 'prem' && cuOpt(cuType(), o => o.kind === 'frame') ? ['frame'] : []), 'size', 'style', 'done'];
+  let cuStep = 0;
+  const cuSteps = () => ['orient', 'ver', ...(CU.ver === 'prem' && S.data.frames.length ? ['frame'] : []), 'size', 'style', 'done'];
+  const cuFrames = () => { const fr = cuOpt(cuType(), o => o.kind === 'frame');
+    return (fr ? fr.values.filter(v => v.frame_id).map(v => S.data.frames.find(f => f.id === v.frame_id)) : S.data.frames).filter(Boolean); };
   function openCustom() {
     if (!cuType()) return toast('Свою картину пока заказать нельзя');
     Object.assign(CU, CU_START, { done: {} });
-    cuStep = 0; cuDir = 1; haptic.tap(); openSheet('custom'); cuRender();
+    cuStep = 0; haptic.tap(); openSheet('custom'); cuRender();
   }
-  // две большие карточки с золотым бегунком, который переезжает к выбранной — как переключатель в каталоге
-  // пока человек сам не выбрал, ничего не подсвечено; после выбора золотая рамка стоит на выбранной карточке
+  // две большие карточки с золотой рамкой выбора — как переключатель в каталоге. Пока не выбрано — ничего не подсвечено
   const pick = (k, cur, items) => { const on = CU.done[k] ? cur : null;
     return `<div class="cu-pick${on == null ? ' none' : ''}" data-k="${k}"><i class="cu-ind" style="--x:${Math.max(0, items.findIndex(i => i[0] === on))}"></i>
     ${items.map(([v, ic, b, sm]) => `<button class="${v === on ? 'on' : ''}" data-v="${v}"><span class="ic">${ic}</span><b>${b}</b>${sm ? `<small>${sm}</small>` : ''}</button>`).join('')}</div>`; };
+  const infoBtn = (k, t) => `<button class="cu-info-btn" data-info="${k}">${ICO.info}<span>${t}</span></button>`;
+  // у каждого шага одна и та же раскладка: блок выбора фиксированной высоты и под ним полоса доп. действий — ничего не прыгает
   function cuStepHtml(st) {
-    const c = cuCfg(), vr = cuVerValue(), [fw, fh] = cuFixed();
-    const sz = (o, v) => c.sizes[o][v].join('×') + ' см';
-    if (st === 'orient') return pick('orient', CU.orient, [['h', ICO.h, 'Горизонтально'], ['v', ICO.v, 'Вертикально']]);
-    // версия: после выбора снизу можно прочитать, что это за версия (те же описания, что у всех картин)
-    if (st === 'ver') return pick('ver', CU.ver, [['std', ICO.std, vr && !isPrem(vr) ? vr.name : 'Стандарт'], ['prem', ICO.prem, 'Премиум']])
-      + `<p class="cu-desc" id="cuDesc">${CU.done.ver && vr && vr.description ? esc(vr.description) : ''}</p>`;
-    if (st === 'size') return pick('size', CU.own ? 'own' : 'fix',
-      [['fix', ICO.fix, `${fw}×${fh} см`, 'стандартный размер'], ['own', ICO.own, 'Свой размер', 'цена по размеру']])
-      + `<div class="cu-own" ${CU.own && CU.done.size ? '' : 'hidden'}><input id="cuW" type="number" inputmode="numeric" min="20" max="200" value="${CU.w}"><span>×</span>
-         <input id="cuH" type="number" inputmode="numeric" min="20" max="200" value="${CU.h}"><span>см</span></div><p class="cu-hint err" id="cuOwnErr"></p>`;
-    if (st === 'frame') {
-      const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr.values.filter(v => v.frame_id);
-      if (!fv.some(v => String(v.id) === CU.frame)) CU.frame = null;
-      return `<div class="cu-frames">${fv.map(v => { const f = S.data.frames.find(x => x.id === v.frame_id) || {};
-        return `<button class="cu-fr${CU.frame === String(v.id) ? ' on' : ''}" data-frame="${v.id}"><canvas data-cufr="${f.id}"></canvas><span>Рамка ${f.number || ''}</span></button>`; }).join('')}</div>`;
-    }
-    if (st === 'style') return pick('style', CU.style, [['asis', ICO.asis, 'Без изменений', 'без доплат'], ['art', ICO.art, 'Кастом', `+${c.style} грн`]])
-      + `<p class="cu-desc" id="cuDesc">${CU.done.style ? CU_STYLE[CU.style] : ''}</p>`;
-    // итог
-    const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr && CU.frame && fr.values.find(v => String(v.id) === CU.frame);
-    const f = fv && S.data.frames.find(x => x.id === fv.frame_id), [w, h] = cuSize();
-    return `<h2>Всё готово!</h2>
-      <ol class="cu-how"><li>Нажмите «Оформить заказ» — откроется чат с менеджером, заказ в нём уже написан</li>
-        <li>Пришлите изображение файлом, а не фото — так оно не потеряет качество</li><li>Менеджер подтвердит заказ и цену</li></ol>`;
+    const c = cuCfg(), [fw, fh] = c.sizes[CU.orient][CU.ver];
+    if (st === 'orient') return pick('orient', CU.orient, [['h', ICO.h, 'Горизонтально'], ['v', ICO.v, 'Вертикально']]) + '<div class="cu-extra"></div>';
+    if (st === 'ver') return pick('ver', CU.ver, [['std', ICO.std, (cuVerValue('std') || {}).name || 'Стандарт'], ['prem', ICO.prem, (cuVerValue('prem') || {}).name || 'Премиум']])
+      + `<div class="cu-extra">${infoBtn('ver', 'Чем отличаются версии')}</div>`;
+    if (st === 'frame') return `<div class="cu-frames">${cuFrames().map(f => `<button class="cu-fr${String(CU.frame) === String(f.id) ? ' on' : ''}" data-frame="${f.id}">
+        <canvas data-cufr="${f.id}"></canvas><span>${esc(f.name)}</span></button>`).join('')}</div><div class="cu-extra"></div>`;
+    if (st === 'size') return pick('size', CU.own ? 'own' : 'fix', [['fix', ICO.fix, `${fw}×${fh} см`, 'стандартный размер'], ['own', ICO.own, 'Свой размер', 'цену назовёт менеджер']])
+      + `<div class="cu-extra"><div class="cu-own" ${CU.own && CU.done.size ? '' : 'hidden'}><input id="cuW" type="number" inputmode="numeric" min="20" max="200" value="${CU.w}"><span>×</span>
+         <input id="cuH" type="number" inputmode="numeric" min="20" max="200" value="${CU.h}"><span>см</span></div><p class="cu-err" id="cuOwnErr"></p></div>`;
+    if (st === 'style') return pick('style', CU.style, [['asis', ICO.asis, CU_STYLE.asis[0], 'без доплат'], ['art', ICO.art, CU_STYLE.art[0], `+${c.style} грн`]])
+      + `<div class="cu-extra">${infoBtn('style', 'Что входит в «Кастом»')}</div>`;
+    // итог: всё выбранное одной карточкой, крупно
+    const p = cuPriceOf(CU), rows = [['Версия', (cuVerValue() || {}).name || ''], ['Рамка', (cuFrameOf(CU) || {}).name || ''],
+      ['Размер', `${cuSizeOf(CU).join(' × ')} см`], ['Изображение', CU_STYLE[CU.style][0]]].filter(r => r[1]);
+    return `<div class="cu-sum"><div class="cu-sum-h"><span class="kind custom">CUSTOM</span><b>Ваша картина</b></div>
+      ${rows.map(([k, v]) => `<div class="cu-sum-r"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}
+      <div class="cu-sum-t"><span>Цена</span><b>${p ? money(p) : 'назовёт менеджер'}</b></div>
+      <p class="cu-sum-n">После оформления заказа в корзине откроется чат с менеджером — пришлите туда изображение файлом, а не фото.</p></div>`;
   }
   function cuRender() {
     const steps = cuSteps(); cuStep = Math.min(cuStep, steps.length - 1);
-    const st = steps[cuStep], last = cuStep === steps.length - 1;
+    const st = steps[cuStep], last = st === 'done';
     $('cuDots').innerHTML = steps.map((_, i) => `<i class="${i < cuStep ? 'past' : i === cuStep ? 'on' : ''}"></i>`).join('');
     $('cuStepN').textContent = last ? 'Готово' : `Шаг ${cuStep + 1} из ${steps.length - 1}`;
     $('cuPrev').style.visibility = cuStep ? 'visible' : 'hidden';
-    const box = $('cuStepBox');
-    box.innerHTML = `<div class="cu-step ${cuDir > 0 ? 'fwd' : 'back'}">${cuStepHtml(st)}</div>`;
-    $('cuNext').textContent = last ? 'Оформить заказ' : 'Далее';
+    $('cuStepBox').innerHTML = `<div class="cu-step${last ? ' fin' : ''}">${cuStepHtml(st)}</div>`;
+    $('cuNext').textContent = last ? 'В корзину' : 'Далее';
     $('cuNext').classList.toggle('final', last);
-    cuNextState(); requestAnimationFrame(cuPaintFrames);
-    cuPriceRender(); cuDraw();
+    cuNextState(); cuPriceRender(); cuDraw(); requestAnimationFrame(cuPaintFrames);
   }
   // «Далее» активна, только когда на шаге уже есть выбор (свой размер — когда размеры введены верно)
   function cuNextState() {
@@ -537,57 +547,56 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const n = cuSteps().length;
     if (cuStep + d < 0) return closeSheet('custom');
     if (cuStep + d >= n) return;
-    cuDir = d; cuStep += d; haptic.sel(); cuRender();
-  }
-  // всё, что человек уже выбрал, — бирками под картиной, чтобы не забыть
-  function cuSummary() {
-    const vr = cuVerValue(), fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr && CU.frame && CU.ver === 'prem' && fr.values.find(v => String(v.id) === CU.frame);
-    const f = fv && S.data.frames.find(x => x.id === fv.frame_id), [w, h] = cuSize();
-    const tags = [CU.done.orient && (CU.orient === 'h' ? 'Горизонтально' : 'Вертикально'), CU.done.ver && vr && vr.name, f && f.number && `Рамка ${f.number}`,
-      `${w} × ${h} см`, CU.done.style && (CU.style === 'art' ? 'Кастом' : 'Без изменений')].filter(Boolean);
-    $('cuDim').innerHTML = tags.map(t => `<span>${esc(t)}</span>`).join('');
-  }
-  // мини-картины в рамках для шага «рамка»: тот же чёрный холст, что сверху
-  function cuPaintFrames() {
-    document.querySelectorAll('#custom canvas[data-cufr]').forEach(cv => {
-      // маленький холст — чтобы рамка была крупной и её профиль было хорошо видно
-      const f = S.data.frames.find(x => x.id === +cv.dataset.cufr), [w, h] = cuFixed(), k = 24 / Math.max(w, h);
-      Mockup.render(cv, { img: cuPlaceholder(w >= h ? 'h' : 'v'), base: 'canvas', size: { width_cm: w * k, height_cm: h * k }, frame: f, fit: .92 });
-    });
+    cuStep += d; haptic.sel(); cuRender();
   }
   function cuPriceRender() {
-    const p = cuPrice();
-    if (!CU.done.ver) { $('cuPrice').innerHTML = `<small>от</small> ${money(cuMin())}`; $('cuPriceNote').textContent = ''; return; }
-    $('cuPrice').innerHTML = p.exact ? money(p.v) : `<small>≈</small> ${money(p.v)}`;
-    $('cuPriceNote').textContent = p.exact ? '' : 'точную цену подтвердит менеджер';
+    const p = cuPriceOf(CU);
+    $('cuPrice').innerHTML = !CU.done.ver ? `<small>от</small> ${money(cuMin())}` : p ? money(p) : '<small class="ask">Цену назовёт<br>менеджер</small>';
   }
-  async function cuDraw() {
-    const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr && CU.frame && CU.ver === 'prem' && fr.values.find(v => String(v.id) === CU.frame);
-    const frame = fv ? S.data.frames.find(f => f.id === fv.frame_id) : null, [w, h] = cuSize();
-    // размер Премиума — итоговый, вместе с рамкой: сама картина та же, что у Стандарта, рамка — вокруг.
-    // Поэтому картина на превью не меняет размер при переключении версий и рамок
-    const c = cuCfg(), band = CU.ver === 'prem' ? Math.max(0, (c.sizes.h.prem[0] - c.sizes.h.std[0]) / 2) : 0;
-    const aw = Math.max(10, w - 2 * band), ah = Math.max(10, h - 2 * band);
-    const reserve = Math.max(band, ...S.data.frames.map(f => (+f.width_cm || 0) + (+f.mat_cm || 0)));
-    await Mockup.render($('cuMock'), { img: cuPlaceholder(aw >= ah ? 'h' : 'v'), base: 'canvas', size: { width_cm: aw, height_cm: ah }, frame, fit: .8, reserveCm: reserve });
-    cuSummary();
+  // превью: пока размер не выбран, горизонтальная и вертикальная — один и тот же холст, просто повёрнутый
+  function cuDraw() {
+    const c = { ...CU };
+    if (!CU.done.size && !CU.own) { const [a, b] = cuCfg().sizes.h[CU.ver]; c.preview = CU.orient === 'h' ? [a, b] : [b, a]; }
+    cuRenderInto($('cuMock'), c, { fit: .9 });
+    // выбранное — бирками под картиной (ориентацию и так видно)
+    const tags = [CU.done.ver && (cuVerValue() || {}).name, (cuFrameOf(CU) || {}).name, (CU.done.size || CU.own) && `${cuSizeOf(CU).join(' × ')} см`,
+      CU.done.style && CU_STYLE[CU.style][0]].filter(Boolean);
+    $('cuDim').innerHTML = tags.map(t => `<span>${esc(t)}</span>`).join('');
   }
+  // мини-картины в рамках для шага «рамка»: тот же чёрный холст, что сверху, маленький — чтобы рамку было хорошо видно
+  function cuPaintFrames() {
+    document.querySelectorAll('#custom canvas[data-cufr]').forEach(cv => {
+      const [w, h] = cuCfg().sizes[CU.orient].std, k = 24 / Math.max(w, h);
+      Mockup.render(cv, { img: cuPlaceholder(w >= h ? 'h' : 'v'), base: 'canvas', size: { width_cm: w * k, height_cm: h * k },
+        frame: S.data.frames.find(f => f.id === +cv.dataset.cufr), fit: .9 });
+    });
+  }
+  // подробности — во всплывающем окне, а не под кнопками: раскладка шага не меняется
+  function cuInfo(k) {
+    const box = $('cuInfo');
+    box.querySelector('.txt').innerHTML = k === 'ver'
+      ? ['std', 'prem'].map(v => { const x = cuVerValue(v) || {}; return `<h3>${esc(x.name || '')}</h3><p>${esc(x.description || '')}</p>`; }).join('')
+      : ['asis', 'art'].map(v => `<h3>${CU_STYLE[v][0]}${v === 'art' ? ` · +${cuCfg().style} грн` : ''}</h3><p>${CU_STYLE[v][1]}</p>`).join('');
+    box.hidden = false; requestAnimationFrame(() => box.classList.add('on'));
+  }
+  const cuInfoClose = () => { const box = $('cuInfo'); box.classList.remove('on'); setTimeout(() => { box.hidden = true; }, 250); };
   $('custom').addEventListener('click', e => {
-    const b = e.target.closest('.cu-pick button'), fr = e.target.closest('[data-frame]');
+    if (e.target.closest('#cuInfo')) { if (e.target.closest('.box button') || !e.target.closest('.box')) cuInfoClose(); return; }
+    const b = e.target.closest('.cu-pick button'), fr = e.target.closest('[data-frame]'), inf = e.target.closest('[data-info]');
+    if (inf) return cuInfo(inf.dataset.info);
     if (b) {
       const grp = b.closest('.cu-pick'), k = grp.dataset.k, v = b.dataset.v, ind = grp.querySelector('.cu-ind');
       const idx = [...grp.querySelectorAll('button')].indexOf(b);
       if (grp.classList.contains('none')) {
-        // первый выбор на шаге: рамка сразу появляется на нажатой карточке, без перескока с другой
+        // первый выбор на шаге: рамка выбора сразу появляется на нажатой карточке, без перескока
         ind.style.transition = 'none'; ind.style.setProperty('--x', idx); void ind.offsetWidth; ind.style.transition = '';
         grp.classList.remove('none');
       } else ind.style.setProperty('--x', idx);
       grp.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
       haptic.sel(); CU.done[k] = true;
-      if (k === 'size') { CU.own = v === 'own'; grp.parentNode.querySelector('.cu-own').hidden = !CU.own; if (CU.own) { CU.ownOk = true; $('cuW').focus(); } }
+      if (k === 'size') { CU.own = v === 'own'; $('custom').querySelector('.cu-own').hidden = !CU.own; if (CU.own) { CU.ownOk = true; $('cuW').focus(); } }
       else { if (k === 'orient' && CU.own && (CU.w >= CU.h) !== (v === 'h')) [CU.w, CU.h] = [CU.h, CU.w]; CU[k] = v; }
-      if (k === 'ver') { const vr = cuVerValue(); $('cuDesc').textContent = (vr && vr.description) || ''; }
-      if (k === 'style') $('cuDesc').textContent = CU_STYLE[CU.style];
+      if (k === 'ver' && v === 'std') CU.frame = null;
       cuPriceRender(); cuDraw(); cuNextState();
       return;
     }
@@ -598,9 +607,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     }
     if (e.target.closest('#cuBack')) return closeSheet('custom');
     if (e.target.closest('#cuPrev')) return cuGo(-1);
-    if (e.target.closest('#cuNext')) {
-      return cuSteps()[cuStep] === 'done' ? sendCustom(e.target.closest('#cuNext')) : cuGo(1);
-    }
+    if (e.target.closest('#cuNext')) return cuSteps()[cuStep] === 'done' ? cuAddToCart() : cuGo(1);
   });
   $('custom').addEventListener('input', e => {
     if (!/^cu[WH]$/.test(e.target.id)) return;
@@ -610,19 +617,12 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if (CU.ownOk) { CU.w = w; CU.h = h; CU.orient = w >= h ? 'h' : 'v'; cuPriceRender(); cuDraw(); }
     cuNextState();
   });
-  async function sendCustom(btn) {
-    const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr && CU.frame && fr.values.find(v => String(v.id) === CU.frame);
-    const f = fv && S.data.frames.find(x => x.id === fv.frame_id), [w, h] = cuSize(), p = cuPrice(), ver = cuVerValue();
-    btn.disabled = true;
-    try {
-      const d = await API.order({ init_data: tg ? tg.initData : '', items: [], custom: {
-        size: `${w}×${h}`, own: CU.own, version: ver ? ver.name : (CU.ver === 'prem' ? 'Премиум' : 'Стандарт'),
-        frame: f && f.number ? `Рамка ${f.number}` : '', style: CU.style === 'art', price: p.v, exact: p.exact } });
-      haptic.ok();
-      if (tg) tg.openTelegramLink(d.url); else if (!window.SANDBOX) window.open(d.url, '_blank');
-      closeSheet('custom');
-    } catch (err) { toast(err.message || 'Не получилось оформить заказ'); }
-    finally { btn.disabled = false; }
+  // в корзину — со всеми параметрами; дальше всё как с обычной картиной, акция 1+1=3 тоже
+  function cuAddToCart() {
+    const c = { orient: CU.orient, ver: CU.ver, own: CU.own, w: CU.w, h: CU.h, style: CU.style, frame: CU.ver === 'prem' ? CU.frame : null };
+    cart.push({ product_id: 'custom', custom: c }); saveCart(); updateDot(true); haptic.ok();
+    closeSheet('custom');
+    renderCart();
   }
 
   // ---------- о нас ----------
@@ -1202,7 +1202,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   const isPremium = it => ((itemInfo(it) || {}).names || []).some(n => /премиум/i.test(n));
   function cartBundle() {
     if (!bundle()) return null;
-    const rows = cart.map((it, i) => ({ it, i, info: itemInfo(it) })).filter(r => r.info);
+    const rows = cart.map((it, i) => ({ it, i, info: itemInfo(it) })).filter(r => r.info && !r.info.ask);
     const ex = rows.filter(r => r.it.promo), g0 = ex.find(r => r.it.gift);
     if (ex.length === 3 && g0) return { idx: ex.map(r => r.i), gift: g0.i, price: g0.info.price };
     if (rows.length < 3) return null;
@@ -1227,7 +1227,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function cartTail() {
     const pr = bundle(), rows = cart.map(it => ({ it, info: itemInfo(it) })).filter(r => r.info);
     const B = cartBundle();
-    const full = rows.reduce((a, r) => a + r.info.price, 0), disc = B && !B.none ? B.price : 0;
+    const full = rows.reduce((a, r) => a + r.info.price, 0), disc = B && !B.none ? B.price : 0, asks = rows.filter(r => r.info.ask).length;
     const cdisc = disc ? 0 : codeDisc(full);
     // уже две картины в заказе, а акция действует — вместо подсказки кнопка «выберите подарок»
     const paid = giftPair();
@@ -1243,7 +1243,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       `<div class="sum"><div><span>Картины, ${rows.length} шт.</span><span>${money(full)}</span></div>
         ${disc ? `<div class="ds"><span>Акция ${esc(pr ? pr.title : '')}</span><span>−${money(disc)}</span></div>` : ''}
         ${cdisc ? `<div class="ds"><span>Промокод ${esc(code.code)}</span><span>−${money(cdisc)}</span></div>` : ''}
-        <div class="tot"><span>Итого</span><span>${money(full - disc - cdisc)}</span></div></div>
+        <div class="tot"><span>Итого</span><span>${money(full - disc - cdisc)}</span></div>
+        ${asks ? `<div class="ds ask"><span>«Ваша картина» своего размера</span><span>цену назовёт менеджер</span></div>` : ''}</div>
       <button class="buy wide press" id="sendOrder">Оформить заказ</button>`;
   }
   function renderCart() {
@@ -1257,9 +1258,9 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const rows = cart.map((it, i) => ({ it, i, info: itemInfo(it) })).filter(r => r.info);
     const B = cartBundle(), giftAt = B && !B.none ? B.gift : -1;
     box.innerHTML = `<div id="cartRows">${rows.map(({ it, i, info }) => `<div class="row" data-i="${i}" style="--i:${i}">
-        <button class="th" data-open="${info.p.id}">${info.p.thumb_url ? canvasFor(info.p, it.sel) : ''}</button>
+        <button class="th" ${info.custom ? 'data-custom' : `data-open="${info.p.id}"`}>${info.custom ? `<canvas data-cu='${esc(JSON.stringify(it.custom))}'></canvas>` : info.p.thumb_url ? canvasFor(info.p, it.sel) : ''}</button>
         <div class="in"><b>${esc(info.p.title)}${i === giftAt ? '<span class="gtag">ПОДАРОК</span>' : ''}</b><span>${esc([info.t.name, ...info.names].join(' · '))}</span></div>
-        <div class="pr">${i === giftAt ? `<s>${money(info.price)}</s>${money(0)}` : money(info.price)}</div>
+        <div class="pr">${info.ask ? '<small>по запросу</small>' : i === giftAt ? `<s>${money(info.price)}</s>${money(0)}` : money(info.price)}</div>
         <button class="x" data-rm aria-label="Убрать">${ICON_X}</button></div>`).join('')}</div><div id="cartTail">${cartTail()}</div>`;
     observe(box);
   }
@@ -1311,7 +1312,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     btn.disabled = true;
     try {
       const d = await API.order({ init_data: tg ? tg.initData : '', items: (() => { const B = cartBundle(), on = B && !B.none;
-        return cart.map((i, n) => ({ product_id: i.product_id, selection: i.sel, promo: !!(on && B.idx.includes(n)), gift: !!(on && B.gift === n) })); })(),
+        return cart.map((i, n) => ({ ...(i.custom ? { custom: { ...i.custom, names: cuNames(i.custom), price: cuPriceOf(i.custom) } } : { product_id: i.product_id, selection: i.sel }),
+          promo: !!(on && B.idx.includes(n)), gift: !!(on && B.gift === n) })); })(),
         promo_code: code && !codeOff() ? code.code : '' });
       haptic.ok();
       // сразу в чат с менеджером: сообщение с заказом уже написано

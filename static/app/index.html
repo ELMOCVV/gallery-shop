@@ -112,7 +112,7 @@
     <div class="tx"><small id="gK"></small><b id="gT"></b><p id="gP"></p><p class="gn" id="gN"></p><button id="giftGo"></button></div>
   </div>
 
-  <!-- ваша картина: мастер по шагам — сверху превью, снизу опрос, экран пополам -->
+  <!-- ваша картина: мастер по шагам — сверху превью, снизу опрос; раскладка шага не меняется -->
   <section class="sheet cu" id="custom" hidden>
     <div class="cu-stage"><button class="cp-back press" id="cuBack" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
       <div class="cu-badge"><span class="kind custom">CUSTOM</span><b>Ваша картина</b></div>
@@ -124,8 +124,9 @@
     </div>
     <div class="cu-foot">
       <div class="cu-dots" id="cuDots"></div>
-      <div class="cu-bar"><div><div class="price" id="cuPrice"></div><div class="cu-pn" id="cuPriceNote"></div></div><button class="buy" id="cuNext">Далее</button></div>
+      <div class="cu-bar"><div class="price" id="cuPrice"></div><button class="buy" id="cuNext">Далее</button></div>
     </div>
+    <div class="cu-modal" id="cuInfo" hidden><div class="box"><div class="txt"></div><button class="buy">Понятно</button></div></div>
   </section>
 
   <!-- о нас -->
