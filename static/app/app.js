@@ -257,10 +257,10 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function catPage(info) {
     const items = catProducts(info.id);
     return `<div class="cp-hero" style="${info.cover ? `background-image:url('${info.cover}');background-position:${(info.fx ?? .5) * 100}% ${(info.fy ?? .5) * 100}%` : ''}"><button class="cp-back press" data-cpback aria-label="Назад">${ICON_BACK}</button></div>
-      <div class="cp-h"><h1>${esc(info.name)}</h1><p>${items.length} ${plural(items.length, 'картина', 'картины', 'картин')}</p></div>
+      <div class="cp-h"><h1>${esc(info.name)}</h1><p>${items.length} ${items.some(p => baseOf(p) === 'poster')
+        ? plural(items.length, 'работа', 'работы', 'работ') : plural(items.length, 'картина', 'картины', 'картин')}</p></div>
       ${info.subs.length ? `<div class="chips"><button class="chip on" data-cpsub="">Все</button>${info.subs.map(s => `<button class="chip" data-cpsub="${s.id}">${esc(s.name)}</button>`).join('')}</div>` : ''}
-      ${new Set(items.map(baseOf)).size > 1 ? `<div class="chips">${[['', 'Все'], ['canvas', 'Картины'], ['poster', 'Постеры']]
-        .map(([k, n]) => `<button class="chip${k ? '' : ' on'}" data-cpkind="${k}">${n}</button>`).join('')}</div>` : ''}
+      ${new Set(items.map(baseOf)).size > 1 ? segHtml('data-cpkind') : ''}
       <div class="grid" data-cpgrid>${items.map((p, i) => card(p, i + 3)).join('')}</div>`;
   }
   function openCat(tile) {
@@ -321,9 +321,9 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     // фильтры внутри категории: подкатегория и «Картины / Постеры» — вместе
     const ch = e.target.closest('[data-cpsub], [data-cpkind]');
     if (ch) {
-      ch.parentNode.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === ch));
       const st = flip.back.dataset;
-      if ('cpsub' in ch.dataset) st.sub = ch.dataset.cpsub; else st.kind = ch.dataset.cpkind;
+      if ('cpsub' in ch.dataset) { ch.parentNode.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === ch)); st.sub = ch.dataset.cpsub; }
+      else { if (ch.dataset.cpkind === (st.kind || '')) return; haptic.sel(); st.kind = ch.dataset.cpkind; segSet(ch.closest('.seg'), st.kind); }
       let items = st.sub ? S.data.products.filter(p => p.category_id === +st.sub) : catProducts(catInfo(flip.tile.dataset.cat).id);
       if (st.kind) items = items.filter(p => baseOf(p) === st.kind);
       const g = flip.back.querySelector('[data-cpgrid]');
@@ -385,16 +385,23 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
 
 
   // «Все / Картины / Постеры» — только когда в каталоге есть и то и другое
+  // переключатель «Все / Картины / Постеры»: одна капсула, золотой бегунок переезжает к выбранному
+  const KINDS = [['', 'Все'], ['canvas', 'Картины'], ['poster', 'Постеры']];
+  const segHtml = (attr, cur = '') => `<div class="seg"><i class="seg-ind" style="--x:${KINDS.findIndex(k => k[0] === cur)}"></i>${KINDS
+    .map(([k, n]) => `<button class="${k === cur ? 'on' : ''}" ${attr}="${k}">${n}</button>`).join('')}</div>`;
+  function segSet(seg, k) {
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.kind ?? b.dataset.cpkind) === k));
+    seg.querySelector('.seg-ind').style.setProperty('--x', KINDS.findIndex(x => x[0] === k));
+  }
   function renderKinds() {
     const has = new Set(S.data.products.map(baseOf)), box = $('kindChips');
     if (has.size < 2) { box.innerHTML = ''; S.kind = ''; return; }
-    box.innerHTML = [['', 'Все'], ['canvas', 'Картины'], ['poster', 'Постеры']]
-      .map(([k, n]) => `<button class="chip${S.kind === k ? ' on' : ''}" data-kind="${k}">${n}</button>`).join('');
+    if (!box.querySelector('.seg')) box.innerHTML = segHtml('data-kind', S.kind);
   }
   $('kindChips').onclick = e => {
     const b = e.target.closest('[data-kind]');
     if (!b || b.dataset.kind === S.kind) return;
-    haptic.sel(); S.kind = b.dataset.kind; renderGrid();
+    haptic.sel(); S.kind = b.dataset.kind; segSet($('kindChips'), S.kind); renderGrid();
   };
   $('searchInput').oninput = e => { S.query = e.target.value; $('searchClear').hidden = !S.query; renderGrid(); };
   $('searchClear').onclick = () => { $('searchInput').value = ''; S.query = ''; $('searchClear').hidden = true; renderGrid(); };
