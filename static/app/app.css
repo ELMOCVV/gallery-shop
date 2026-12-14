@@ -175,6 +175,9 @@ body { padding-bottom: calc(96px + var(--safe-b)); }
 
 @media (min-width: 640px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .card { display: block; width: 100%; background: none; border: 0; padding: 0; text-align: left; color: inherit; position: relative; }
+/* карточка — кнопка, а кнопка центрирует содержимое по высоте: при названии в одну строку картина съезжала вниз.
+   Не растягиваем карточку на высоту ряда — верх у всех карточек ряда на одной линии */
+.card { align-self: start; }
 .grid .card { animation: cin .5s var(--ease) both; animation-delay: calc(var(--i, 0) * 40ms); }
 @keyframes cin { from { opacity: 0; } }
 .card .pic { aspect-ratio: 1 / 1.08; border-radius: 24px; position: relative; overflow: hidden;
