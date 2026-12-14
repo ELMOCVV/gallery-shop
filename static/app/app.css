@@ -514,15 +514,12 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 .card .pic .hot { top: 10px; left: 10px; width: 40px; padding: 0; border-radius: 7px; }
 .card .pic .hot ~ .kind { left: 56px; }
 
-/* «О нас»: ссылки значками — золотой знак в тёмном круге с золотым кольцом, как капсулы на главной */
-.links:has(.soc) { display: flex; justify-content: center; gap: 16px; margin-top: 22px; }
-.links a.soc { width: 60px; height: 60px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; justify-content: center; color: var(--gold);
-  background: radial-gradient(circle at 32% 26%, rgba(210,173,103,.24), rgba(210,173,103,.05) 70%), #15110d;
-  box-shadow: inset 0 0 0 1px rgba(210,173,103,.5), 0 8px 20px rgba(0,0,0,.35); transition: transform .18s var(--ease); }
-.links a.soc:active { transform: scale(.94); }
-.links a.soc::after { content: none; }
-.links a.soc svg { width: 27px; height: 27px; }
+/* «О нас»: прежние длинные кнопки, слева логотип в золоте магазина */
+.links a.soc { justify-content: flex-start; gap: 12px; padding: 10px 16px 10px 10px; }
+.links a.soc .nm { flex: 1; }
+.links a.soc .ic { flex: none; width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; color: var(--gold);
+  background: radial-gradient(circle at 32% 26%, rgba(210,173,103,.22), rgba(210,173,103,.05) 70%), #15110d; box-shadow: inset 0 0 0 1px rgba(210,173,103,.4); }
+.links a.soc svg { width: 20px; height: 20px; }
 .links a.soc svg.f { fill: currentColor; }
 .links a.soc svg.s { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
-.links a.soc svg .in { fill: currentColor; stroke: none; }
-.links a.soc svg .dot { fill: currentColor; stroke: none; }
+.links a.soc svg .in, .links a.soc svg .dot { fill: currentColor; stroke: none; }

@@ -414,8 +414,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const st = S.data.settings;
     $('aboutTitle').textContent = st.shop_name;
     $('aboutText').textContent = st.about || '';
-    // ссылки — значками в цветах магазина; название остаётся подсказкой для экранного диктора
-    $('aboutLinks').innerHTML = (st.links || []).filter(l => l.url).map(l => `<a class="soc" href="${esc(l.url)}" data-url="${esc(l.url)}" aria-label="${esc(l.title)}" title="${esc(l.title)}">${socIcon(l)}</a>`).join('');
+    // ссылки — длинные кнопки: логотип слева, название, стрелка справа
+    $('aboutLinks').innerHTML = (st.links || []).filter(l => l.url).map(l => `<a class="soc" href="${esc(l.url)}" data-url="${esc(l.url)}"><span class="ic">${socIcon(l)}</span><span class="nm">${esc(l.title)}</span></a>`).join('');
     openSheet('about');
   };
   $('aboutLinks').onclick = e => { const a = e.target.closest('a'); if (a) { e.preventDefault(); openLink(a.dataset.url); } };
