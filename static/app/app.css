@@ -112,7 +112,9 @@ body { padding-bottom: calc(96px + var(--safe-b)); }
 .hits { display: flex; gap: 4px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 16px 4px; scrollbar-width: none; }
 .hits::-webkit-scrollbar { display: none; }
 .hit { flex: none; position: relative; padding-left: 38px; scroll-snap-align: start; }
-.hit .n { position: absolute; left: 0; top: 50px; font: 800 96px/1 Manrope, system-ui, sans-serif; color: var(--bg); -webkit-text-stroke: 1.6px var(--gold2); }
+.hit .n { position: absolute; left: 0; top: 50px; font: 800 96px/1 Manrope, system-ui, sans-serif; color: var(--bg);
+  /* контур — тенями по силуэту цифры: обводка шрифта рисовала внутри цифр лишние линии (перекрытия контуров) */
+  filter: drop-shadow(1.3px 0 0 var(--gold2)) drop-shadow(-1.3px 0 0 var(--gold2)) drop-shadow(0 1.3px 0 var(--gold2)) drop-shadow(0 -1.3px 0 var(--gold2)); }
 .hit .card { width: 148px; }
 
 /* категории — стеклянные плитки */
