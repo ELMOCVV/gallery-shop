@@ -881,3 +881,13 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 .otile .lb { position: absolute; left: 14px; right: 14px; bottom: 12px; } .otile .lb b { display: block; font: 800 16.5px/1.15 Manrope, system-ui, sans-serif; text-shadow: 0 2px 12px rgba(0,0,0,.5); }
 .otile .cnt { top: 10px; right: 10px; min-width: 30px; height: 30px; font-size: 12px; }
 .face.back.swap > * { animation: cuFade .32s ease both; }
+/* «Другое» без тяжёлых фильтров: крошечный холст растянут — выглядит размытым */
+.tile.other .ob { inset: 0; width: 100%; height: 100%; filter: none; transform: scale(1.15); display: block; }
+.tile.other .og { background: linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,.05) 45%, rgba(0,0,0,.30)); }
+.flip.sheetup { z-index: 50; }
+/* блеск плиток: двигаем отдельный слой (видеокарта), а не фон — телефон не перерисовывает плитку каждый кадр */
+.tile .gl { background: radial-gradient(ellipse 90% 55% at 20% -10%, rgba(255,255,255,.30), rgba(255,255,255,0) 60%); animation: none; overflow: hidden; }
+.tile .gl::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 60%;
+  background: linear-gradient(115deg, rgba(255,255,255,0) 20%, rgba(255,255,255,.20) 50%, rgba(255,255,255,0) 80%);
+  transform: translateX(-120%); animation: sweep2 7s ease-in-out infinite; animation-delay: var(--d, 0s); will-change: transform; }
+@keyframes sweep2 { 0%, 70% { transform: translateX(-120%); } 100% { transform: translateX(260%); } }

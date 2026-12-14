@@ -224,11 +224,11 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if (id === 'new') return { id: 'new', name: 'Новинки', subs: [], sub: 'Новые картины', cover: '' };
     const c = S.data.categories.find(x => x.id === +id);
     const subs = subsOf(c.id);
-    return { id: c.id, name: c.name, subs, sub: subs.map(s => s.name).join(' · '), cover: catCover(c), tile: c.tile || 'sq',
+    return { id: c.id, name: c.name, subs, sub: subs.map(s => s.name).join(' · '), cover: catCover(c), thumb: c.cover_thumb_url || catCover(c), tile: c.tile || 'sq',
       fx: c.cover_x ?? .5, fy: c.cover_y ?? .5, fz: c.cover_zoom || 1 };
   }
   // обложка плитки: картина с точкой кадра и приближением, как выставили в админке
-  const coverImg = info => info.cover ? `<img class="ti" src="${info.cover}" alt="" loading="lazy" style="object-position:${info.fx * 100}% ${info.fy * 100}%;transform:scale(${info.fz});transform-origin:${info.fx * 100}% ${info.fy * 100}%">` : '';
+  const coverImg = (info, small) => info.cover ? `<img class="ti" src="${small ? info.thumb : info.cover}" alt="" loading="lazy" decoding="async" style="object-position:${info.fx * 100}% ${info.fy * 100}%;transform:scale(${info.fz});transform-origin:${info.fx * 100}% ${info.fy * 100}%">` : '';
   const TILE_CLS = { sq: '', wide: 'wide', tall: 'tall', big: 'big' };
   function renderBento() {
     // категории — это фильмы и сериалы; размер плиток и порядок задаются в админке. «Новинок» больше нет
@@ -242,16 +242,27 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       const info = catInfo(t.id), n = catProducts(t.id).length;
       const cls = t.id === 'new' ? 'wide wall' : TILE_CLS[info.tile] || '';
       const art = t.id === 'new' ? catProducts('new').slice(0, 2).map((p, k) => `<canvas data-pid="${p.id}" style="left:${k ? 58 : 6}%;width:${k ? 36 : 58}%"></canvas>`).join('') : '';
-      return `<button class="tile ${cls}${info.name.length > 13 ? ' long' : ''}" data-cat="${t.id}" style="--d:${(i * 1.3).toFixed(1)}s">${t.id === 'new' ? art : coverImg(info)}
+      return `<button class="tile ${cls}${info.name.length > 13 ? ' long' : ''}" data-cat="${t.id}" style="--d:${(i * 1.3).toFixed(1)}s">${t.id === 'new' ? art : coverImg(info, !cls && info.fz <= 1.3)}
         <div class="shade"></div><div class="gl"></div><div class="cnt">${n}</div><div class="lb"><b>${esc(info.name)}</b></div></button>`;
     }).join('') + other;
   }
   // «Другое»: всегда квадрат — за стеклом размытые обложки других фильмов, по центру три стеклянные точки
   function otherTile(rest, total, i) {
-    const pics = rest.concat(tops()).map(c => catInfo(c.id).cover).filter(Boolean).filter((u, k, a) => a.indexOf(u) === k).slice(0, 4);
+    const pics = rest.concat(tops()).map(c => catInfo(c.id).thumb).filter(Boolean).filter((u, k, a) => a.indexOf(u) === k).slice(0, 4);
+    setTimeout(() => otherBg(pics), 0);
     return `<button class="tile other" data-other style="--d:${(i * 1.3).toFixed(1)}s">
-      <div class="ob">${pics.map(u => `<img src="${u}" alt="" loading="lazy">`).join('')}</div><div class="og"></div>
-      <div class="dots"><i></i><i></i><i></i></div><div class="cnt">${total}</div><div class="lb"><b>Другое</b></div></button>`;
+      <canvas class="ob" width="24" height="24"></canvas><div class="og"></div><div class="cnt">${total}</div><div class="lb"><b>Другое</b></div></button>`;
+  }
+  // фон «Другое»: 4 обложки в крошечный холст 24×24 — растянутый, он сам выглядит размытым, а телефону ничего не стоит
+  async function otherBg(pics) {
+    const cv = $('bento').querySelector('.tile.other .ob'); if (!cv) return;
+    const imgs = await Promise.all(pics.map(u => Mockup.loadImage(u)));
+    // сначала 4 обложки в 8×8, потом мягко растягиваем в 64×64 — получается ровное размытие без «квадратиков»
+    const t = document.createElement('canvas'); t.width = t.height = 8; const tx = t.getContext('2d');
+    imgs.forEach((im, k) => { if (!im) return; const s = Math.min(im.width, im.height);
+      tx.drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, (k % 2) * 4, (k >> 1) * 4, 4, 4); });
+    cv.width = cv.height = 64; const x = cv.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+    x.drawImage(t, 0, 0, 8, 8, -8, -8, 80, 80);
   }
   // страница «Другое»: все категории квадратиками — то же стекло, без блика
   function otherPage() {
@@ -259,7 +270,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     return `<div class="op-h"><button class="cp-back press" data-cpback aria-label="Назад">${ICON_BACK}</button>
         <h1>Все категории</h1><p>${list.length} ${plural(list.length, 'фильм и сериал', 'фильма и сериала', 'фильмов и сериалов')}</p></div>
       <div class="ogrid">${list.map((c, i) => { const info = catInfo(c.id);
-        return `<button class="otile press" data-ocat="${c.id}" style="--i:${i}">${coverImg(info)}<div class="shade"></div>
+        return `<button class="otile press" data-ocat="${c.id}" style="--i:${Math.min(i, 12)}">${coverImg(info, true)}<div class="shade"></div>
           <div class="cnt">${catProducts(c.id).length}</div><div class="lb"><b>${esc(info.name)}</b></div></button>`; }).join('')}</div>`;
   }
   function openSubCat(id) {
@@ -306,8 +317,22 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       ${new Set(items.map(baseOf)).size > 1 ? segHtml('data-cpkind') : ''}
       <div class="grid" data-cpgrid>${items.map((p, i) => card(p, i + 3)).join('')}</div>`;
   }
+  function openOther(tile) {
+    haptic.tap();
+    const el = document.createElement('div');
+    el.className = 'flip flat sheetup';
+    Object.assign(el.style, { left: '0px', top: '0px', width: innerWidth + 'px', height: innerHeight + 'px' });
+    el.innerHTML = `<div class="flip-in"><div class="face back"></div></div>`;
+    const back = el.querySelector('.back'); back.innerHTML = otherPage();
+    document.body.appendChild(el);
+    lock();
+    el.animate([{ opacity: 0, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    flip = { el, tile, back, catId: null, sub: null, light: true };
+    pushBack(closeCat);
+  }
   function openCat(tile) {
     if (flip) return;
+    if ('other' in tile.dataset) return openOther(tile);
     haptic.tap();
     const isOther = 'other' in tile.dataset, info = isOther ? null : catInfo(tile.dataset.cat);
     const r = tile.getBoundingClientRect();
@@ -349,6 +374,12 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     flip.closing = true;
     if (flip.sub) { popBack(closeSubCat); flip.sub = null; }
     popBack(closeCat);
+    if (flip.light) {   // «Другое»: лист просто уезжает вниз
+      const { el } = flip;
+      el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(40px)' }], { duration: 220, easing: 'ease-in', fill: 'forwards' })
+        .onfinish = () => { el.remove(); unlock(); flip = null; };
+      return;
+    }
     const { el, tile, g1 } = flip;
     el.classList.remove('flat');   // обратно в 3D только на время переворота
     const r = tile.getBoundingClientRect();

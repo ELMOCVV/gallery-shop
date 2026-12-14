@@ -118,11 +118,13 @@ def categories(db: Session, only_active=True) -> list[dict]:
     for c in cats:
         # обложка: своя загруженная → выбранная картина → первая картина категории
         if c.cover_key:
-            url = media_url(c.cover_key)
+            url = thumb = media_url(c.cover_key)
         else:
             p = by_id.get(c.cover_product_id) or next((p for p in prods if p.category_id == c.id and p.large_key), None)
             url = media_url(p.large_key) if p else None
-        out.append(row(c) | {"cover_url": url})
+            thumb = media_url(p.thumb_key or p.large_key) if p else None
+        # лёгкая обложка (превью 600px) — для маленьких плиток, чтобы телефону не декодировать большие картинки
+        out.append(row(c) | {"cover_url": url, "cover_thumb_url": thumb})
     return out
 
 
