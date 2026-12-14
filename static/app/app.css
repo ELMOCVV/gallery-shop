@@ -797,3 +797,12 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 .info-modal h3 { margin: 0 0 6px; font: 800 21px/1.2 Manrope, system-ui, sans-serif; color: var(--gold); }
 .info-modal p { margin: 0 0 18px; font-size: 15.5px; line-height: 1.5; color: #d9d0c1; }
 .info-modal .buy { width: 100%; }
+
+/* «Готово» — заголовком в строке со стрелкой, выше и отдельно от чека */
+.cu-stepn.fin { font-size: 20px; letter-spacing: .18em; }
+.cu-step.fin .cu-sum-r:last-child { border-bottom: 0; }
+.cu-bar .price .ask { font-size: 13.5px; line-height: 1.2; max-width: 170px; padding: 8px 12px 8px 10px; }
+.cu-bar { gap: 10px; } .cu-bar .buy { flex: none; }
+.sum .ds.ask span { color: var(--muted); font-size: 13px; } .sum .ds.ask span:last-child { color: var(--gold); text-align: right; }
+.cu-bar .price { min-width: 0; flex: 1; }
+.cu-bar .price .ask { white-space: normal; max-width: 150px; }

@@ -518,7 +518,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       + `<div class="cu-extra">${infoBtn('ver', 'Различия версий')}</div>`;
     if (st === 'frame') return `<div class="cu-frames">${cuFrames().map(f => `<button class="cu-fr${String(CU.frame) === String(f.id) ? ' on' : ''}" data-frame="${f.id}">
         <span class="sw" style="${cuFrameBg(f)}"></span><span class="nm">${esc(frameShort(f.name))}</span></button>`).join('')}</div><div class="cu-extra"></div>`;
-    if (st === 'size') return pick('size', CU.own ? 'own' : 'fix', [['fix', ICO.fix, `${fw}×${fh} см`, 'стандартный размер'], ['own', ICO.own, 'Свой размер', 'цену озвучит менеджер']])
+    if (st === 'size') return pick('size', CU.own ? 'own' : 'fix', [['fix', ICO.fix, `${fw}×${fh} см`, 'стандартный размер'], ['own', ICO.own, 'Свой размер', 'индивидуальный расчёт']])
       + `<div class="cu-extra"><div class="cu-own" ${CU.own && CU.done.size ? '' : 'hidden'}><input id="cuW" type="number" inputmode="numeric" min="20" max="200" value="${CU.w}"><span>×</span>
          <input id="cuH" type="number" inputmode="numeric" min="20" max="200" value="${CU.h}"><span>см</span></div><p class="cu-err" id="cuOwnErr"></p></div>`;
     if (st === 'style') return pick('style', CU.style, [['asis', ICO.asis, CU_STYLE.asis[0]], ['art', ICO.art, CU_STYLE.art[0], `+${c.style} грн`]])
@@ -526,16 +526,17 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     // итог: всё выбранное одной карточкой, крупно
     const p = cuPriceOf(CU), rows = [['Версия', (cuVerValue() || {}).name || ''], ['Рамка', frameShort((cuFrameOf(CU) || {}).name || '')],
       ['Размер', `${cuSizeOf(CU).join(' × ')} см`], ['Изображение', CU_STYLE[CU.style][0]]].filter(r => r[1]);
-    return `<div class="cu-fin-t">Готово</div><div class="cu-sum">
+    return `<div class="cu-sum">
       ${rows.map(([k, v]) => `<div class="cu-sum-r"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}
-      <div class="cu-sum-t"><span>Итого</span><b>${p ? money(p) : 'озвучит менеджер'}</b></div></div>
+      ${p ? `<div class="cu-sum-t"><span>Итого</span><b>${money(p)}</b></div>` : ''}</div>
       <div class="cu-note">${ICO.ask}<span>После оформления заказа откроется чат с менеджером — <b>пришлите туда изображение файлом</b>, а не фото</span></div>`;
   }
   function cuRender() {
     const steps = cuSteps(); cuStep = Math.min(cuStep, steps.length - 1);
     const st = steps[cuStep], last = st === 'done';
     $('cuDots').innerHTML = steps.map((_, i) => `<i class="${i < cuStep ? 'past' : i === cuStep ? 'on' : ''}"></i>`).join('');
-    $('cuStepN').textContent = last ? '' : `Шаг ${cuStep + 1} из ${steps.length - 1}`;
+    $('cuStepN').textContent = last ? 'Готово' : `Шаг ${cuStep + 1} из ${steps.length - 1}`;
+    $('cuStepN').classList.toggle('fin', last);
     $('cuPrev').style.visibility = cuStep ? 'visible' : 'hidden';
     $('cuStepBox').innerHTML = `<div class="cu-step${last ? ' fin' : ''}">${cuStepHtml(st)}</div>`;
     $('cuNext').textContent = last ? 'В корзину' : 'Далее';
@@ -566,7 +567,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   }
   function cuPriceRender() {
     const p = cuPriceOf(CU);
-    $('cuPrice').innerHTML = !CU.done.ver ? `<small>от</small> ${money(cuMin())}` : p ? money(p) : `<span class="ask">${ICO.ask}Цену озвучит менеджер</span>`;
+    $('cuPrice').innerHTML = !CU.done.ver ? `<small>от</small> ${money(cuMin())}` : p ? money(p) : `<span class="ask">${ICO.ask}Индивидуальный расчёт</span>`;
   }
   // превью: пока размер не выбран, горизонтальная и вертикальная — один и тот же холст, просто повёрнутый
   function cuDraw() {
@@ -1268,7 +1269,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
         ${disc ? `<div class="ds"><span>Акция ${esc(pr ? pr.title : '')}</span><span>−${money(disc)}</span></div>` : ''}
         ${cdisc ? `<div class="ds"><span>Промокод ${esc(code.code)}</span><span>−${money(cdisc)}</span></div>` : ''}
         <div class="tot"><span>Итого</span><span>${money(full - disc - cdisc)}</span></div>
-        ${asks ? `<div class="ds ask"><span>«Ваша картина» своего размера</span><span>цену назовёт менеджер</span></div>` : ''}</div>
+        ${asks ? `<div class="ds ask"><span>«Ваша картина» своего размера</span><span>индивидуальный расчёт</span></div>` : ''}</div>
       <button class="buy wide press" id="sendOrder">Оформить заказ</button>`;
   }
   function renderCart() {
@@ -1284,7 +1285,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     box.innerHTML = `<div id="cartRows">${rows.map(({ it, i, info }) => `<div class="row" data-i="${i}" style="--i:${i}">
         <button class="th" ${info.custom ? 'data-custom' : `data-open="${info.p.id}"`}>${info.custom ? `<canvas data-cu='${esc(JSON.stringify(it.custom))}'></canvas>` : info.p.thumb_url ? canvasFor(info.p, it.sel) : ''}</button>
         <div class="in"><b>${esc(info.p.title)}${i === giftAt ? '<span class="gtag">ПОДАРОК</span>' : ''}</b><span>${esc([info.t.name, ...info.names].join(' · '))}</span></div>
-        <div class="pr">${info.ask ? '<small>по запросу</small>' : i === giftAt ? `<s>${money(info.price)}</s>${money(0)}` : money(info.price)}</div>
+        <div class="pr">${info.ask ? '<small>индивид.<br>расчёт</small>' : i === giftAt ? `<s>${money(info.price)}</s>${money(0)}` : money(info.price)}</div>
         <button class="x" data-rm aria-label="Убрать">${ICON_X}</button></div>`).join('')}</div><div id="cartTail">${cartTail()}</div>`;
     observe(box);
   }
