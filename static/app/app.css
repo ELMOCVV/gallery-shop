@@ -845,3 +845,18 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 #custom.kb .cu-stage, #custom.kb .cu-dots { display: none; }
 #custom.kb .cu-panel { padding-top: 8px; }
 .cu-pick small { line-height: 1.2; } .cu-pick button { align-content: center; }
+/* шаг размера: при «Свой размер» карточки плавно становятся ниже, поля ввода — на освободившемся месте */
+.cu-step .cu-pick, .cu-step .cu-extra { transition: height .38s var(--ease); }
+.cu-step .cu-pick .ic svg { transition: width .38s var(--ease), height .38s var(--ease); }
+.cu-step .cu-pick button { transition: padding .38s var(--ease), background .2s, box-shadow .2s; }
+.cu-step:has(.cu-own:not([hidden])) .cu-pick { height: 128px; }
+.cu-step:has(.cu-own:not([hidden])) .cu-pick .ic svg { width: 40px; height: 40px; }
+.cu-step:has(.cu-own:not([hidden])) .cu-pick button { padding-top: 10px; padding-bottom: 10px; gap: 4px; }
+.cu-step:has(.cu-own:not([hidden])) .cu-extra { height: 108px; padding-top: 22px; }
+.cu-own:not([hidden]) { animation: cuOwnIn .38s var(--ease) both; }
+@keyframes cuOwnIn { from { opacity: 0; transform: translateY(8px); } }
+/* «Готово» — на одной линии со стрелкой назад, по центру; сводка чуть выше, с воздухом */
+.cu-nav.fin { grid-template-rows: auto; row-gap: 0; }
+.cu-nav.fin .cu-stepn { grid-column: 2; grid-row: 1; }
+.cu-panel:has(.cu-step.fin) .cu-stepbox { padding-top: 14px; }
+.cu-panel:has(.cu-step.fin) { padding-bottom: 14px; }
