@@ -484,31 +484,30 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   // пока человек сам не выбрал, ничего не подсвечено; после выбора золотая рамка стоит на выбранной карточке
   const pick = (k, cur, items) => { const on = CU.done[k] ? cur : null;
     return `<div class="cu-pick${on == null ? ' none' : ''}" data-k="${k}"><i class="cu-ind" style="--x:${Math.max(0, items.findIndex(i => i[0] === on))}"></i>
-    ${items.map(([v, ic, b, sm]) => `<button class="${v === on ? 'on' : ''}" data-v="${v}"><span class="ic">${ic}</span><b>${b}</b><small>${sm}</small></button>`).join('')}</div>`; };
+    ${items.map(([v, ic, b, sm]) => `<button class="${v === on ? 'on' : ''}" data-v="${v}"><span class="ic">${ic}</span><b>${b}</b>${sm ? `<small>${sm}</small>` : ''}</button>`).join('')}</div>`; };
   function cuStepHtml(st) {
     const c = cuCfg(), vr = cuVerValue(), [fw, fh] = cuFixed();
     const sz = (o, v) => c.sizes[o][v].join('×') + ' см';
-    if (st === 'orient') return `<h2>Как будет висеть картина?</h2>` + pick('orient', CU.orient,
-      [['h', ICO.h, 'Горизонтально', sz('h', CU.ver)], ['v', ICO.v, 'Вертикально', sz('v', CU.ver)]]);
-    if (st === 'ver') return `<h2>Какую версию выбираем?</h2>` + pick('ver', CU.ver,
-      [['std', ICO.std, 'Стандарт', `${money(c.prices.std)} · без рамы`], ['prem', ICO.prem, 'Премиум', `${money(c.prices.prem)} · с рамой`]])
-      + (vr && vr.description ? `<p class="cu-hint">${esc(vr.description)}</p>` : '');
+    if (st === 'orient') return pick('orient', CU.orient, [['h', ICO.h, 'Горизонтально'], ['v', ICO.v, 'Вертикально']]);
+    // версия: после выбора снизу можно прочитать, что это за версия (те же описания, что у всех картин)
+    if (st === 'ver') return pick('ver', CU.ver, [['std', ICO.std, vr && !isPrem(vr) ? vr.name : 'Стандарт'], ['prem', ICO.prem, 'Премиум']])
+      + `<p class="cu-desc" id="cuDesc">${CU.done.ver && vr && vr.description ? esc(vr.description) : ''}</p>`;
     if (st === 'size') return `<h2>Какой размер?</h2>` + pick('size', CU.own ? 'own' : 'fix',
-      [['fix', ICO.fix, `${fw}×${fh} см`, 'наш размер'], ['own', ICO.own, 'Свой размер', 'цена по размеру']])
+      [['fix', ICO.fix, `${fw}×${fh} см`, 'стандартный размер'], ['own', ICO.own, 'Свой размер', 'цена по размеру']])
       + `<div class="cu-own" ${CU.own && CU.done.size ? '' : 'hidden'}><input id="cuW" type="number" inputmode="numeric" min="20" max="200" value="${CU.w}"><span>×</span>
          <input id="cuH" type="number" inputmode="numeric" min="20" max="200" value="${CU.h}"><span>см</span></div><p class="cu-hint err" id="cuOwnErr"></p>`;
     if (st === 'frame') {
       const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr.values.filter(v => v.frame_id);
       if (!fv.some(v => String(v.id) === CU.frame)) CU.frame = null;
-      return `<h2>Какая рама?</h2><div class="cu-frames">${fv.map(v => { const f = S.data.frames.find(x => x.id === v.frame_id) || {};
-        return `<button class="cu-fr${CU.frame === String(v.id) ? ' on' : ''}" data-frame="${v.id}">${swatch(fr, v)}<span>Рама ${f.number || ''}</span></button>`; }).join('')}</div>`;
+      return `<h2>Какая рамка?</h2><div class="cu-frames">${fv.map(v => { const f = S.data.frames.find(x => x.id === v.frame_id) || {};
+        return `<button class="cu-fr${CU.frame === String(v.id) ? ' on' : ''}" data-frame="${v.id}">${swatch(fr, v)}<span>Рамка ${f.number || ''}</span></button>`; }).join('')}</div>`;
     }
     if (st === 'style') return `<h2>Что сделать с изображением?</h2>` + pick('style', CU.style,
       [['asis', ICO.asis, 'Как есть', 'без доплат'], ['art', ICO.art, 'В стиле наших картин', `+${c.style} грн`]]);
     // итог
     const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr && CU.frame && fr.values.find(v => String(v.id) === CU.frame);
     const f = fv && S.data.frames.find(x => x.id === fv.frame_id), [w, h] = cuSize();
-    const tags = [CU.orient === 'h' ? 'Горизонтально' : 'Вертикально', vr ? vr.name : '', `${w}×${h} см`, f && f.number ? `Рама ${f.number}` : '',
+    const tags = [CU.orient === 'h' ? 'Горизонтально' : 'Вертикально', vr ? vr.name : '', `${w}×${h} см`, f && f.number ? `Рамка ${f.number}` : '',
       CU.style === 'art' ? 'В стиле наших картин' : 'Как есть'].filter(Boolean);
     return `<h2>Всё готово!</h2><div class="cu-tags">${tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>
       <ol class="cu-how"><li>Нажмите «Оформить заказ» — откроется чат с менеджером, заказ в нём уже написан</li>
@@ -547,10 +546,14 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   async function cuDraw() {
     const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr && CU.frame && CU.ver === 'prem' && fr.values.find(v => String(v.id) === CU.frame);
     const frame = fv ? S.data.frames.find(f => f.id === fv.frame_id) : null, [w, h] = cuSize();
-    await Mockup.render($('cuMock'), { img: cuPlaceholder(w >= h ? 'h' : 'v'), base: 'canvas', size: { width_cm: w, height_cm: h }, frame, fit: .8 });
-    $('cuDim').textContent = `${w} × ${h} см`;
+    // размер Премиума — итоговый, вместе с рамкой: сама картина та же, что у Стандарта, рамка — вокруг.
+    // Поэтому картина на превью не меняет размер при переключении версий и рамок
+    const c = cuCfg(), band = CU.ver === 'prem' ? Math.max(0, (c.sizes.h.prem[0] - c.sizes.h.std[0]) / 2) : 0;
+    const aw = Math.max(10, w - 2 * band), ah = Math.max(10, h - 2 * band);
+    const reserve = Math.max(band, ...S.data.frames.map(f => (+f.width_cm || 0) + (+f.mat_cm || 0)));
+    await Mockup.render($('cuMock'), { img: cuPlaceholder(aw >= ah ? 'h' : 'v'), base: 'canvas', size: { width_cm: aw, height_cm: ah }, frame, fit: .8, reserveCm: reserve });
+    $('cuDim').textContent = `${w} × ${h} см${CU.ver === 'prem' ? ' с рамкой' : ''}`;
   }
-  let cuAuto = 0;
   $('custom').addEventListener('click', e => {
     const b = e.target.closest('.cu-pick button'), fr = e.target.closest('[data-frame]');
     if (b) {
@@ -565,10 +568,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       haptic.sel(); CU.done[k] = true;
       if (k === 'size') { CU.own = v === 'own'; grp.parentNode.querySelector('.cu-own').hidden = !CU.own; if (CU.own) { CU.ownOk = true; $('cuW').focus(); } }
       else { if (k === 'orient' && CU.own && (CU.w >= CU.h) !== (v === 'h')) [CU.w, CU.h] = [CU.h, CU.w]; CU[k] = v; }
+      if (k === 'ver') { const vr = cuVerValue(); $('cuDesc').textContent = (vr && vr.description) || ''; }
       cuPriceRender(); cuDraw(); cuNextState();
-      // выбор сделан — через мгновение следующий шаг (свой размер ждёт ввода)
-      clearTimeout(cuAuto);
-      if (!(k === 'size' && CU.own)) cuAuto = setTimeout(() => cuGo(1), 420);
       return;
     }
     if (fr) {
@@ -576,10 +577,9 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       fr.parentNode.querySelectorAll('.cu-fr').forEach(x => x.classList.toggle('on', x === fr));
       cuNextState(); return cuDraw();
     }
-    if (e.target.closest('#cuBack')) { clearTimeout(cuAuto); return closeSheet('custom'); }
-    if (e.target.closest('#cuPrev')) { clearTimeout(cuAuto); return cuGo(-1); }
+    if (e.target.closest('#cuBack')) return closeSheet('custom');
+    if (e.target.closest('#cuPrev')) return cuGo(-1);
     if (e.target.closest('#cuNext')) {
-      clearTimeout(cuAuto);
       return cuSteps()[cuStep] === 'done' ? sendCustom(e.target.closest('#cuNext')) : cuGo(1);
     }
   });
@@ -598,7 +598,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     try {
       const d = await API.order({ init_data: tg ? tg.initData : '', items: [], custom: {
         size: `${w}×${h}`, own: CU.own, version: ver ? ver.name : (CU.ver === 'prem' ? 'Премиум' : 'Стандарт'),
-        frame: f && f.number ? `Рама ${f.number}` : '', style: CU.style === 'art', price: p.v, exact: p.exact } });
+        frame: f && f.number ? `Рамка ${f.number}` : '', style: CU.style === 'art', price: p.v, exact: p.exact } });
       haptic.ok();
       if (tg) tg.openTelegramLink(d.url); else if (!window.SANDBOX) window.open(d.url, '_blank');
       closeSheet('custom');

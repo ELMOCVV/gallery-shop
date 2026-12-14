@@ -631,3 +631,24 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 .cu-tags { justify-content: center; }
 .cu-bar .buy:disabled { opacity: .35; }
 .cu-stage canvas { top: 52px; height: calc(100% - 82px); }
+
+/* квиз v3: шаги внизу над ценой, крупные буквы и значки, без заголовков у первых шагов */
+.cu-panel { padding: 16px 16px calc(150px + var(--safe-b)); }
+.cu-foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 3; background: rgba(15,14,13,.94); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  box-shadow: 0 -1px 0 var(--line); }
+.cu-foot .cu-nav { padding: 10px 16px 0; }
+.cu-foot .cu-bar { position: static; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; padding-top: 8px; }
+.cu-step > .cu-pick:first-child { margin-top: 4px; }
+.cu-step .cu-pick { max-height: 260px; min-height: 170px; }
+.cu-pick button { gap: 10px; padding: 20px 10px; }
+.cu-pick .ic svg { width: 76px; height: 76px; stroke-width: 2; }
+.cu-pick b { font-size: 20px; letter-spacing: -.01em; }
+.cu-pick small { font-size: 14px; }
+.cu-step h2 { font-size: 26px; margin: 4px 0 16px; }
+.cu-desc { margin: 16px 4px 0; font-size: 14.5px; line-height: 1.5; color: #cfc6b7; text-align: center; animation: cuIn .35s var(--ease) both; }
+.cu-desc:empty { display: none; }
+.cu-own input { width: 100px; height: 54px; font-size: 22px; }
+.cu-fr .sw { width: 92px; height: 92px; } .cu-fr { font-size: 15px; }
+.cu-tags span { font-size: 15px; padding: 9px 14px; }
+.cu-how li { font-size: 15px; }
+.cu-prog span { font-size: 13px; }
