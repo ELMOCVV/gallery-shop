@@ -782,3 +782,18 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 .cu-sum-t { margin-top: 4px; padding: 9px 0 3px; } .cu-sum-t b { font-size: 22px; }
 .cu-note { margin-top: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.35; grid-template-columns: 22px 1fr; }
 .cu-note svg { width: 22px; height: 22px; }
+/* версии на экране картины: только название и цена, описания — по кнопке */
+.opt-info:empty { display: none; }
+.opt-info { display: flex; justify-content: center; padding: 4px 16px 6px; }
+.info-btn { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border: 0; border-radius: 999px;
+  background: rgba(210,173,103,.1); box-shadow: inset 0 0 0 1px rgba(210,173,103,.35); color: var(--gold); font: 700 15px Manrope, system-ui, sans-serif; }
+.info-btn svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.opts.two .o b { font-size: 17px; }
+.info-modal { position: fixed; inset: 0; z-index: 95; display: grid; align-items: end; background: rgba(0,0,0,0); transition: background .25s; }
+.info-modal.on { background: rgba(0,0,0,.6); }
+.info-modal .box { padding: 22px 20px calc(20px + var(--safe-b)); border-radius: 26px 26px 0 0; background: #17140f; box-shadow: 0 -1px 0 rgba(210,173,103,.3);
+  transform: translateY(100%); transition: transform .3s var(--ease); max-height: 80vh; overflow-y: auto; text-align: center; }
+.info-modal.on .box { transform: none; }
+.info-modal h3 { margin: 0 0 6px; font: 800 21px/1.2 Manrope, system-ui, sans-serif; color: var(--gold); }
+.info-modal p { margin: 0 0 18px; font-size: 15.5px; line-height: 1.5; color: #d9d0c1; }
+.info-modal .buy { width: 100%; }
