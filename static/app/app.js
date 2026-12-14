@@ -178,7 +178,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const two = [...new Set(pool)].slice(0, 2);
     const left = daysLeft(pr.ends_at);
     $('deal').innerHTML = `<div class="deal press" id="dealCard" data-in>
-      <div class="duo">${two.map((p, i) => `<div class="p p${i + 1}">${canvasFor(p)}</div>`).join('')}${two.length ? '<div class="gift-tag">ПОДАРОК</div>' : ''}</div>
+      <div class="duo">${two.map((p, i) => `<div class="p p${i + 1}">${canvasFor(p)}</div>`).join('')}</div>
+      ${two.length ? `<div class="gift-tag"><svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8C10 4 6.5 4.5 7 7c.3 1.4 3 1 5 1Zm0 0c2-4 5.5-3.5 5-1-.3 1.4-3 1-5 1Z"/></svg>ПОДАРОК</div>` : ''}
       <div class="t">${left ? `<div class="timer"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>${left}</div>` : ''}
         <div class="big11">${esc(pr.title || '1+1=3')}</div><div class="sub">${esc(pr.text || 'Выберите две картины — третья в подарок')}</div>
         <button class="go">Выбрать</button></div></div>`;
@@ -258,6 +259,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     return `<div class="cp-hero" style="${info.cover ? `background-image:url('${info.cover}');background-position:${(info.fx ?? .5) * 100}% ${(info.fy ?? .5) * 100}%` : ''}"><button class="cp-back press" data-cpback aria-label="Назад">${ICON_BACK}</button></div>
       <div class="cp-h"><h1>${esc(info.name)}</h1><p>${items.length} ${plural(items.length, 'картина', 'картины', 'картин')}</p></div>
       ${info.subs.length ? `<div class="chips"><button class="chip on" data-cpsub="">Все</button>${info.subs.map(s => `<button class="chip" data-cpsub="${s.id}">${esc(s.name)}</button>`).join('')}</div>` : ''}
+      ${new Set(items.map(baseOf)).size > 1 ? `<div class="chips">${[['', 'Все'], ['canvas', 'Картины'], ['poster', 'Постеры']]
+        .map(([k, n]) => `<button class="chip${k ? '' : ' on'}" data-cpkind="${k}">${n}</button>`).join('')}</div>` : ''}
       <div class="grid" data-cpgrid>${items.map((p, i) => card(p, i + 3)).join('')}</div>`;
   }
   function openCat(tile) {
@@ -315,10 +318,14 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   document.addEventListener('click', e => {
     if (!flip) return;
     if (e.target.closest('[data-cpback]')) return closeCat();
-    const ch = e.target.closest('[data-cpsub]');
+    // фильтры внутри категории: подкатегория и «Картины / Постеры» — вместе
+    const ch = e.target.closest('[data-cpsub], [data-cpkind]');
     if (ch) {
       ch.parentNode.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === ch));
-      const items = ch.dataset.cpsub ? S.data.products.filter(p => p.category_id === +ch.dataset.cpsub) : catProducts(catInfo(flip.tile.dataset.cat).id);
+      const st = flip.back.dataset;
+      if ('cpsub' in ch.dataset) st.sub = ch.dataset.cpsub; else st.kind = ch.dataset.cpkind;
+      let items = st.sub ? S.data.products.filter(p => p.category_id === +st.sub) : catProducts(catInfo(flip.tile.dataset.cat).id);
+      if (st.kind) items = items.filter(p => baseOf(p) === st.kind);
       const g = flip.back.querySelector('[data-cpgrid]');
       g.innerHTML = items.map((p, i) => card(p, i)).join('') || '<div class="empty" style="grid-column:1/-1">Пока пусто</div>';
       observe(g);
@@ -407,7 +414,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const st = S.data.settings;
     $('aboutTitle').textContent = st.shop_name;
     $('aboutText').textContent = st.about || '';
-    $('aboutLinks').innerHTML = (st.links || []).filter(l => l.url).map(l => `<a href="${esc(l.url)}" data-url="${esc(l.url)}">${esc(l.title)}</a>`).join('');
+    // ссылки — значками в цветах магазина; название остаётся подсказкой для экранного диктора
+    $('aboutLinks').innerHTML = (st.links || []).filter(l => l.url).map(l => `<a class="soc" href="${esc(l.url)}" data-url="${esc(l.url)}" aria-label="${esc(l.title)}" title="${esc(l.title)}">${socIcon(l)}</a>`).join('');
     openSheet('about');
   };
   $('aboutLinks').onclick = e => { const a = e.target.closest('a'); if (a) { e.preventDefault(); openLink(a.dataset.url); } };
@@ -431,7 +439,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
 
   // ---------- карточка товара: картина во весь экран, настройка из нижней панели ----------
   // mode: cart — обычная покупка; pick — выбор для акции; gift — выбор подарка (не дороже pk.cap)
-  const C = { g: null, view: { s: 1, tx: 0, ty: 0 }, open: null, K: 1, W: 0, H: 0 };
+  const C = { g: null, view: { s: 1, tx: 0, ty: 0 }, open: null, K: 1, W: 0, H: 0, bb: null, st: {} };
   const kindOf = o => o.kind === 'size' ? 'size' : o.kind === 'frame' ? 'frame' : 'choice';
   const shortName = v => { const n = (v.name || '').replace(/^(Багет|Рамка)\s+/i, '').replace(/\s+деревянная$/i, ''); return n.charAt(0).toUpperCase() + n.slice(1); };
   const SIZE_PICK = false;   // выбор размера пока выключен: размер показывается справа для информации
@@ -468,7 +476,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
 
   // холст рисуем крупнее экрана, чтобы при наезде на рамку она оставалась чёткой
   function cfgLayout() {
-    const el = $('product'); C.W = el.clientWidth; C.H = el.clientHeight;
+    const el = $('product'); C.W = el.clientWidth; C.H = el.clientHeight; C.bb = null; C.st = {};
     const dpr = Math.min(devicePixelRatio || 1, 3);
     C.K = Math.max(1, Math.min(2.2, Math.sqrt(7e6 / (C.W * C.H * dpr * dpr))));
     $('cfgZoom').style.width = C.W * C.K + 'px'; $('cfgZoom').style.height = C.H * C.K + 'px';
@@ -504,10 +512,14 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const h = bottom - top, s = Math.min(1, h * pad / g.h, C.W * .9 / g.w);
     setView(s, g.x + g.w / 2, g.y + g.h / 2, C.W / 2, top + h / 2);
   }
-  const homeView = () => fitView(64, C.H - $('cfgBar').offsetHeight - 30);
+  // высоты нижней панели и листа вариантов запоминаем один раз на открытие картины: при смене рамки панель
+  // может стать на строку выше или ниже, и камера от этого чуть меняла масштаб. Теперь масштаб не меняется
+  const barBottom = () => (C.bb ??= C.H - $('cfgBar').offsetHeight - 30);
+  const sheetTop = kind => (C.st[kind] ??= C.H - $('optSheet').offsetHeight);
+  const homeView = () => fitView(64, barBottom());
   function focusView(kind) {
     const g = C.g; if (!g) return;
-    const top = C.H - $('optSheet').offsetHeight;
+    const top = sheetTop(kind);
     if (kind === 'frame' && g.rf > 0) {   // наезд на правый верхний угол: видно профиль рамки и кусочек картины
       const s = Math.min(C.K * 1.1, 2.4, Math.max(1.5, 36 / g.rf));
       return setView(s, g.a.x + g.a.w + g.rf * .5, g.a.y - g.rf * .5, C.W * .78, Math.max(110, top * .2));
@@ -524,7 +536,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
 
   async function openProduct(p, mode = 'cart') {
     if (!p) return;
-    S.product = p; S.mode = mode; S.img = null; C.g = null; C.open = null;
+    S.product = p; S.mode = mode; S.img = null; C.g = null; C.open = null; C.bb = null; C.st = {};
     const t = typeOf(p);
     const init = t ? Shop.initial(t, p) : null;
     S.sel = init ? init.sel : {};
@@ -890,6 +902,16 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       }
       requestAnimationFrame(f);
     })(performance.now());
+  }
+  // значок ссылки по адресу и названию: TikTok, отзывы, Telegram, Instagram; остальное — цепочка
+  function socIcon(l) {
+    const u = (l.url || '').toLowerCase(), t = (l.title || '').toLowerCase();
+    const svg = (body, fill = true) => `<svg viewBox="0 0 24 24" class="${fill ? 'f' : 's'}">${body}</svg>`;
+    if (/отзыв|review|відгук/.test(t)) return svg('<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path class="in" d="m12 6.6 1.2 2.5 2.7.3-2 1.9.5 2.7-2.4-1.3-2.4 1.3.5-2.7-2-1.9 2.7-.3Z"/>', false);
+    if (/tiktok/.test(u)) return svg('<path d="M14.6 2.5h3.1c.3 2.3 1.7 3.8 4 4v3.2c-1.5 0-2.8-.4-4-1.2v6.4a5.9 5.9 0 1 1-5.9-5.9c.3 0 .6 0 .9.1v3.3a2.7 2.7 0 1 0 1.9 2.6Z"/>');
+    if (/instagram/.test(u)) return svg('<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle class="dot" cx="17.2" cy="6.8" r=".9"/>', false);
+    if (/t\.me|telegram/.test(u)) return svg('<path fill-rule="evenodd" d="M21.4 3.6 2.9 10.8c-1 .4-1 1.8 0 2.1l4.5 1.4 1.7 5.4c.2.7 1.1.9 1.6.4l2.5-2.4 4.7 3.4c.7.5 1.6.1 1.8-.7l3-15.2c.2-1-.7-1.9-1.6-1.6ZM9.7 14.2l-.5 3.7-1.2-4 9.8-7.3Z"/>');
+    return svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', false);
   }
   function giftText(k, t, p, b, n = '') { $('gK').textContent = k; $('gT').textContent = t; $('gP').textContent = p; $('gN').textContent = n; $('giftGo').textContent = b; }
   // сцена подарка — в пропорциях картины и крупно, но с местом под текст
