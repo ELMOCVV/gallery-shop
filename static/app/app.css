@@ -523,3 +523,5 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 .links a.soc svg.f { fill: currentColor; }
 .links a.soc svg.s { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
 .links a.soc svg .in, .links a.soc svg .dot { fill: currentColor; stroke: none; }
+.links a.soc .ic img { width: 24px; height: 24px; display: block; }
+.links a.soc .ic svg.rv { width: 23px; height: 23px; }

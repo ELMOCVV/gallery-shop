@@ -907,10 +907,13 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function socIcon(l) {
     const u = (l.url || '').toLowerCase(), t = (l.title || '').toLowerCase();
     const svg = (body, fill = true) => `<svg viewBox="0 0 24 24" class="${fill ? 'f' : 's'}">${body}</svg>`;
-    if (/отзыв|review|відгук/.test(t)) return svg('<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path class="in" d="m12 6.6 1.2 2.5 2.7.3-2 1.9.5 2.7-2.4-1.3-2.4 1.3.5-2.7-2-1.9 2.7-.3Z"/>', false);
-    if (/tiktok/.test(u)) return svg('<path d="M14.6 2.5h3.1c.3 2.3 1.7 3.8 4 4v3.2c-1.5 0-2.8-.4-4-1.2v6.4a5.9 5.9 0 1 1-5.9-5.9c.3 0 .6 0 .9.1v3.3a2.7 2.7 0 1 0 1.9 2.6Z"/>');
+    // отзывы: своего логотипа нет — золотое облачко со звездой-прорезью, тем же переливом, что Telegram и TikTok
+    if (/отзыв|review|відгук/.test(t)) return `<svg viewBox="0 0 24 24" class="rv"><defs><linearGradient id="gGold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c4964a"/><stop offset=".5" stop-color="#f0d396"/><stop offset="1" stop-color="#c4964a"/></linearGradient></defs>
+      <path fill="url(#gGold)" fill-rule="evenodd" d="M5 2.5h14A3 3 0 0 1 22 5.5v9.5a3 3 0 0 1-3 3h-6.6L7 22v-4H5a3 3 0 0 1-3-3V5.5a3 3 0 0 1 3-3Zm7 3.2-1.55 3.15-3.45.5 2.5 2.45-.6 3.45L12 13.6l3.1 1.65-.6-3.45 2.5-2.45-3.45-.5Z"/></svg>`;
+    if (/tiktok/.test(u)) return '<img src="icons/tiktok.png" alt="">';
+    if (/t\.me|telegram/.test(u)) return '<img src="icons/telegram.png" alt="">';
     if (/instagram/.test(u)) return svg('<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle class="dot" cx="17.2" cy="6.8" r=".9"/>', false);
-    if (/t\.me|telegram/.test(u)) return svg('<path fill-rule="evenodd" d="M21.4 3.6 2.9 10.8c-1 .4-1 1.8 0 2.1l4.5 1.4 1.7 5.4c.2.7 1.1.9 1.6.4l2.5-2.4 4.7 3.4c.7.5 1.6.1 1.8-.7l3-15.2c.2-1-.7-1.9-1.6-1.6ZM9.7 14.2l-.5 3.7-1.2-4 9.8-7.3Z"/>');
     return svg('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', false);
   }
   function giftText(k, t, p, b, n = '') { $('gK').textContent = k; $('gT').textContent = t; $('gP').textContent = p; $('gN').textContent = n; $('giftGo').textContent = b; }
