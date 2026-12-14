@@ -907,10 +907,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function socIcon(l) {
     const u = (l.url || '').toLowerCase(), t = (l.title || '').toLowerCase();
     const svg = (body, fill = true) => `<svg viewBox="0 0 24 24" class="${fill ? 'f' : 's'}">${body}</svg>`;
-    // отзывы: своего логотипа нет — золотое облачко со звездой-прорезью, тем же переливом, что Telegram и TikTok
-    if (/отзыв|review|відгук/.test(t)) return `<svg viewBox="0 0 24 24" class="rv"><defs><linearGradient id="gGold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#c4964a"/><stop offset=".5" stop-color="#f0d396"/><stop offset="1" stop-color="#c4964a"/></linearGradient></defs>
-      <path fill="url(#gGold)" fill-rule="evenodd" d="M5 2.5h14A3 3 0 0 1 22 5.5v9.5a3 3 0 0 1-3 3h-6.6L7 22v-4H5a3 3 0 0 1-3-3V5.5a3 3 0 0 1 3-3Zm7 3.2-1.55 3.15-3.45.5 2.5 2.45-.6 3.45L12 13.6l3.1 1.65-.6-3.45 2.5-2.45-3.45-.5Z"/></svg>`;
+    if (/отзыв|review|відгук/.test(t)) return '<img src="icons/reviews.png" alt="">';
     if (/tiktok/.test(u)) return '<img src="icons/tiktok.png" alt="">';
     if (/t\.me|telegram/.test(u)) return '<img src="icons/telegram.png" alt="">';
     if (/instagram/.test(u)) return svg('<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle class="dot" cx="17.2" cy="6.8" r=".9"/>', false);
