@@ -212,8 +212,7 @@
   async function render(canvas, opts) {
     const img = opts.img;
     if (!img) return;
-    // превью в сетке — не больше 2× (на глаз то же, но в 2 раза меньше пикселей); большой экран картины — до 3×
-    const dpr = Math.min(window.devicePixelRatio || 1, opts.thumb ? 2 : 3);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const cw = canvas.clientWidth, ch = canvas.clientHeight;
     const tex = opts.frame && (opts.frame.kind === 'texture' || opts.frame.kind === 'photo') ? await loadImage(opts.frame.texture_url) : null;
 

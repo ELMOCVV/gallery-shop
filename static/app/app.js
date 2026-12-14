@@ -242,7 +242,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       const info = catInfo(t.id), n = catProducts(t.id).length;
       const cls = t.id === 'new' ? 'wide wall' : TILE_CLS[info.tile] || '';
       const art = t.id === 'new' ? catProducts('new').slice(0, 2).map((p, k) => `<canvas data-pid="${p.id}" style="left:${k ? 58 : 6}%;width:${k ? 36 : 58}%"></canvas>`).join('') : '';
-      return `<button class="tile ${cls}${info.name.length > 13 ? ' long' : ''}" data-cat="${t.id}" style="--d:${(i * 1.3).toFixed(1)}s">${t.id === 'new' ? art : coverImg(info, !cls && info.fz <= 1.3)}
+      return `<button class="tile ${cls}${info.name.length > 13 ? ' long' : ''}" data-cat="${t.id}" style="--d:${(i * 1.3).toFixed(1)}s">${t.id === 'new' ? art : coverImg(info)}
         <div class="shade"></div><div class="gl"></div><div class="cnt">${n}</div><div class="lb"><b>${esc(info.name)}</b></div></button>`;
     }).join('') + other;
   }
@@ -270,7 +270,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     return `<div class="op-h"><button class="cp-back press" data-cpback aria-label="Назад">${ICON_BACK}</button>
         <h1>Все категории</h1><p>${list.length} ${plural(list.length, 'фильм и сериал', 'фильма и сериала', 'фильмов и сериалов')}</p></div>
       <div class="ogrid">${list.map((c, i) => { const info = catInfo(c.id);
-        return `<button class="otile press" data-ocat="${c.id}" style="--i:${Math.min(i, 12)}">${coverImg(info, true)}<div class="shade"></div>
+        return `<button class="otile press" data-ocat="${c.id}" style="--i:${Math.min(i, 12)}">${coverImg(info)}<div class="shade"></div>
           <div class="cnt">${catProducts(c.id).length}</div><div class="lb"><b>${esc(info.name)}</b></div></button>`; }).join('')}</div>`;
   }
   function openSubCat(id) {
