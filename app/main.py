@@ -498,6 +498,59 @@ def _price_item(db: Session, types: list, raw: dict):
             "promo": bool(raw.get("promo")), "gift": bool(raw.get("gift"))}
 
 
+# «Ваша картина»: размеры и цены по умолчанию; админ может переопределить настройкой custom
+CUSTOM_DEF = {"sizes": {"h": {"std": [70, 50], "prem": [80, 60]}, "v": {"std": [55, 65], "prem": [65, 75]}},
+              "prices": {"std": 1500, "prem": 3000}, "style": 300}
+CUSTOM_STYLE = {"asis": "Без изменений", "art": "Кастом"}
+
+
+def _frame_short(name: str) -> str:
+    t = re.sub(r"\s+", " ", re.sub(r"деревянн\S*", "", re.sub(r"багет|рамка", "", name or "", flags=re.I), flags=re.I)).strip() or (name or "")
+    return t[:1].upper() + t[1:]
+
+
+def _price_custom(db: Session, types: list, raw: dict):
+    """«Ваша картина»: параметры проверяем и цену считаем на сервере. Свой размер — цена None (индивидуальный расчёт)."""
+    c = raw.get("custom") if isinstance(raw.get("custom"), dict) else {}
+    cfg = {**CUSTOM_DEF, **(get_settings(db).get("custom") or {})}
+    orient, ver, style = c.get("orient"), c.get("ver"), c.get("style")
+    if orient not in ("h", "v") or ver not in ("std", "prem") or style not in CUSTOM_STYLE:
+        raise HTTPException(400, "Ваша картина: неверные параметры")
+    own = bool(c.get("own"))
+    if own:
+        try:
+            w, h = int(c.get("w")), int(c.get("h"))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Ваша картина: неверный размер")
+        if not (20 <= w <= 200 and 20 <= h <= 200):
+            raise HTTPException(400, "Ваша картина: каждая сторона — от 20 до 200 см")
+    else:
+        w, h = cfg["sizes"][orient][ver]
+    frame = None
+    if ver == "prem":
+        try:
+            frame = db.get(Frame, int(c.get("frame") or 0))
+        except (TypeError, ValueError):
+            frame = None
+        if not frame:
+            raise HTTPException(400, "Ваша картина: выберите рамку")
+    price = None if own else int(cfg["prices"][ver]) + (int(cfg["style"]) if style == "art" else 0)
+    ver_name = "Премиум" if ver == "prem" else "Стандарт"
+    t = next((t for t in types if t.get("base") != "poster" and any(o.get("kind") == "size" for o in t["options"])), None)
+    vo = t and next((o for o in t["options"] if re.search("верси", o["name"], re.I)), None)
+    vv = vo and next((v for v in vo["values"] if bool(re.search("прем", v["name"], re.I)) == (ver == "prem")), None)
+    if vv:
+        ver_name = vv["name"]
+    names = [ver_name] + ([f"Рамка «{_frame_short(frame.name)}»" + (f" (№{frame.number})" if frame.number else "")] if frame else []) \
+        + [f"{w}×{h} см" + (" (свой размер)" if own else ""), CUSTOM_STYLE[style]]
+    if own and (raw.get("promo") or raw.get("gift")):
+        raise HTTPException(400, "Картина своего размера не участвует в акции")
+    return {"product_id": None, "custom": True, "title": "Ваша картина", "type": "Холст", "price": price or 0, "ask": own,
+            "options": [], "short": names, "params": {"orient": orient, "ver": ver, "own": own, "w": w, "h": h, "style": style,
+                                                      "frame": frame.id if frame else None},
+            "promo": bool(raw.get("promo")), "gift": bool(raw.get("gift"))}
+
+
 def _short_opts(db: Session, chosen: list) -> list[str]:
     out = []
     for o, v in chosen:
@@ -548,7 +601,8 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
     if len(raw_items) > MAX_ITEMS:
         raise HTTPException(400, "Слишком много позиций")
     types = type_tree(db)
-    items = [_price_item(db, types, r if isinstance(r, dict) else {}) for r in raw_items]
+    items = [(_price_custom if isinstance(r, dict) and r.get("custom") else _price_item)(db, types, r if isinstance(r, dict) else {})
+             for r in raw_items]
     promo = _check_bundle(db, items)
 
     settings = get_settings(db)
@@ -557,7 +611,7 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
     for n, it in enumerate(items, 1):
         # «1. Sopranos №21 — Премиум, Рамка 3 — 3000 грн»: без артикула и размера; тип — только если это не холст
         parts = ([it["type"]] if not it["type"].lower().startswith("холст") else []) + it["short"]
-        price = "подарок по акции" if it["gift"] else f"{it['price']} {cur}"
+        price = "подарок по акции" if it["gift"] else "индивидуальный расчёт" if it.get("ask") else f"{it['price']} {cur}"
         lines.append(f"{n}. {it['title']}{' — ' + ', '.join(parts) if parts else ''} — {price}")
     total = sum(i["price"] for i in items if not i["gift"])
     if promo:
@@ -572,13 +626,14 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
         disc = promocodes.discount(code, total)
         lines.append(f"\nПромокод {code.code}{' (' + promocodes.label(code, cur) + ')' if code.kind == 'percent' else ''}: −{disc} {cur}")
         total -= disc
-    lines.append(f"Итого: {total} {cur}")
+    ask = any(i.get("ask") for i in items)
+    lines.append(f"Итого: {total} {cur} + индивидуальный расчёт" if ask and total else "Итого: индивидуальный расчёт" if ask else f"Итого: {total} {cur}")
     order_text = "\n".join(lines)
 
     # бизнес-режим подключён — бот видит переписку менеджера: заказ ждёт, пока покупатель
     # правда отправит сообщение; иначе — сразу новый, как раньше
     wait_msg = business_on(db)
-    order = Order(product_id=items[0]["product_id"], items=items, customer=user, text=order_text, price=total,
+    order = Order(product_id=next((i["product_id"] for i in items if i["product_id"]), None), items=items, customer=user, text=order_text, price=total,
                   status="draft" if wait_msg else "new", status_at=datetime.utcnow(),
                   promo_code=code.code if code else "", discount=disc)
     db.add(order)
