@@ -517,7 +517,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if (st === 'ver') return pick('ver', CU.ver, [['std', ICO.std, (cuVerValue('std') || {}).name || 'Стандарт'], ['prem', ICO.prem, (cuVerValue('prem') || {}).name || 'Премиум']])
       + `<div class="cu-extra">${infoBtn('ver', 'Различия версий')}</div>`;
     if (st === 'frame') return `<div class="cu-frames">${cuFrames().map(f => `<button class="cu-fr${String(CU.frame) === String(f.id) ? ' on' : ''}" data-frame="${f.id}">
-        <canvas data-cufr="${f.id}"></canvas><span>${esc(frameShort(f.name))}</span></button>`).join('')}</div><div class="cu-extra"></div>`;
+        <span class="sw" style="${cuFrameBg(f)}"></span><span class="nm">${esc(frameShort(f.name))}</span></button>`).join('')}</div><div class="cu-extra"></div>`;
     if (st === 'size') return pick('size', CU.own ? 'own' : 'fix', [['fix', ICO.fix, `${fw}×${fh} см`, 'стандартный размер'], ['own', ICO.own, 'Свой размер', 'цену озвучит менеджер']])
       + `<div class="cu-extra"><div class="cu-own" ${CU.own && CU.done.size ? '' : 'hidden'}><input id="cuW" type="number" inputmode="numeric" min="20" max="200" value="${CU.w}"><span>×</span>
          <input id="cuH" type="number" inputmode="numeric" min="20" max="200" value="${CU.h}"><span>см</span></div><p class="cu-err" id="cuOwnErr"></p></div>`;
@@ -526,21 +526,21 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     // итог: всё выбранное одной карточкой, крупно
     const p = cuPriceOf(CU), rows = [['Версия', (cuVerValue() || {}).name || ''], ['Рамка', frameShort((cuFrameOf(CU) || {}).name || '')],
       ['Размер', `${cuSizeOf(CU).join(' × ')} см`], ['Изображение', CU_STYLE[CU.style][0]]].filter(r => r[1]);
-    return `<div class="cu-sum">
+    return `<div class="cu-fin-t">Готово</div><div class="cu-sum">
       ${rows.map(([k, v]) => `<div class="cu-sum-r"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}
-      <div class="cu-sum-t"><span>Цена</span><b>${p ? money(p) : 'озвучит менеджер'}</b></div></div>
+      <div class="cu-sum-t"><span>Итого</span><b>${p ? money(p) : 'озвучит менеджер'}</b></div></div>
       <div class="cu-note">${ICO.ask}<span>После оформления заказа откроется чат с менеджером — <b>пришлите туда изображение файлом</b>, а не фото</span></div>`;
   }
   function cuRender() {
     const steps = cuSteps(); cuStep = Math.min(cuStep, steps.length - 1);
     const st = steps[cuStep], last = st === 'done';
     $('cuDots').innerHTML = steps.map((_, i) => `<i class="${i < cuStep ? 'past' : i === cuStep ? 'on' : ''}"></i>`).join('');
-    $('cuStepN').textContent = last ? 'Готово' : `Шаг ${cuStep + 1} из ${steps.length - 1}`;
+    $('cuStepN').textContent = last ? '' : `Шаг ${cuStep + 1} из ${steps.length - 1}`;
     $('cuPrev').style.visibility = cuStep ? 'visible' : 'hidden';
     $('cuStepBox').innerHTML = `<div class="cu-step${last ? ' fin' : ''}">${cuStepHtml(st)}</div>`;
     $('cuNext').textContent = last ? 'В корзину' : 'Далее';
     $('cuNext').classList.toggle('final', last);
-    cuNextState(); cuPriceRender(); cuDraw(); requestAnimationFrame(cuPaintFrames);
+    cuNextState(); cuPriceRender(); cuDraw();
   }
   // «Далее» активна, только когда на шаге уже есть выбор (свой размер — когда размеры введены верно)
   function cuNextState() {
@@ -575,22 +575,10 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     cuRenderInto($('cuMock'), c, { fit: .9 });
   }
   // мини-картины в рамках для шага «рамка»: тот же чёрный холст, что сверху, маленький — чтобы рамку было хорошо видно
-  // уголок рамки крупно: рисуем картину в рамке побольше на скрытом холсте и берём левый верхний угол
-  async function cuPaintFrames() {
-    let off = $('cuFrOff');
-    if (!off) { off = document.createElement('canvas'); off.id = 'cuFrOff'; off.style.cssText = 'position:fixed;left:-9999px;top:0;width:520px;height:390px'; document.body.appendChild(off); }
-    for (const cv of document.querySelectorAll('#custom canvas[data-cufr]')) {
-      const f = S.data.frames.find(x => x.id === +cv.dataset.cufr);
-      await Mockup.render(off, { img: cuPlaceholder('h'), base: 'canvas', size: { width_cm: 40, height_cm: 30 }, frame: f, fit: .96 });
-      const dpr = Math.min(devicePixelRatio || 1, 3), W = cv.clientWidth, H = cv.clientHeight;
-      if (!W || !H) continue;
-      cv.width = W * dpr; cv.height = H * dpr;
-      // где начинается рамка: первый непрозрачный пиксель по диагонали от левого верхнего угла
-      const d = off.getContext('2d').getImageData(0, 0, off.width, off.height).data;
-      let s = 0; while (s < Math.min(off.width, off.height) / 2 && d[(s * off.width + s) * 4 + 3] < 200) s++;
-      const side = Math.round(off.height * .42);
-      cv.getContext('2d').drawImage(off, s, s, side * W / H, side, 0, 0, cv.width, cv.height);
-    }
+  // образец рамки — как на экране обычной картины: фото настоящей рамки (её угол) на светлом холсте, в полном качестве
+  function cuFrameBg(f) {
+    return f.kind === 'photo' && f.texture_url ? `background:#f4f1eb url('${f.texture_url}') 0 0 / 420% auto no-repeat`
+      : f.kind === 'texture' && f.texture_url ? `background:url('${f.texture_url}') center/cover` : `background:${f.color || '#333'}`;
   }
   // подробности — во всплывающем окне, а не под кнопками: раскладка шага не меняется
   function cuInfo(k) {
