@@ -642,10 +642,13 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     $('opts').classList.toggle('two', k === 'choice');
     $('opts').innerHTML = values.map(v => {
       const pr = priceWith(o, v), wide = k === 'choice';
-      const prTxt = !pr ? 'недоступно' : k === 'frame' ? 'включена' : S.mode === 'gift' ? (pr <= pk.cap ? `<s>${money(pr)}</s>${money(0)}` : `${money(pr)} · дороже`) : money(pr);
+      const prTxt = !pr ? 'недоступно' : k === 'frame' ? '' : S.mode === 'gift' ? (pr <= pk.cap ? `<s>${money(pr)}</s>${money(0)}` : `${money(pr)} · дороже`) : money(pr);
       return `<button class="o ${wide ? 'wide' : ''} ${cur && cur.id === v.id ? 'on' : ''}" data-v="${v.id}" ${pr ? '' : 'disabled'}>
-        ${swatch(o, v)}<b>${esc(k === 'size' ? v.name + ' см' : k === 'frame' ? shortName(v) : v.name)}</b><span>${prTxt}</span>${wide && v.description ? `<p>${esc(v.description)}</p>` : ''}</button>`;
+        ${swatch(o, v)}<b>${esc(k === 'size' ? v.name + ' см' : k === 'frame' ? shortName(v) : v.name)}</b>${prTxt ? `<span>${prTxt}</span>` : ''}</button>`;
     }).join('');
+    // описания версий — не в карточках, а по кнопке «Различия версий»: карточки остаются компактными
+    const desc = k === 'choice' && values.some(v => v.description);
+    $('optInfo').innerHTML = desc ? `<button class="info-btn" data-info-opt="${o.id}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Различия версий</button>` : '';
     const on = $('opts').querySelector('.on'), box = $('opts');
     if (on && k !== 'choice') box.scrollLeft = Math.max(0, on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2);
   }
@@ -656,6 +659,18 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     homeView();
   }
   $('optDone').onclick = closeOpt;
+  // окно с описаниями вариантов (версии): всплывает снизу поверх всего
+  function infoOpen(html) {
+    const m = $('infoModal'); m.querySelector('.txt').innerHTML = html;
+    m.hidden = false; requestAnimationFrame(() => m.classList.add('on'));
+  }
+  function infoClose() { const m = $('infoModal'); m.classList.remove('on'); setTimeout(() => { m.hidden = true; }, 250); }
+  $('infoModal').onclick = e => { if (e.target.closest('.box button') || !e.target.closest('.box')) infoClose(); };
+  $('optInfo').onclick = e => {
+    const b = e.target.closest('[data-info-opt]'); if (!b) return;
+    const o = typeOf(S.product).options.find(x => x.id === +b.dataset.infoOpt);
+    infoOpen(o.values.filter(v => v.description).map(v => `<h3>${esc(v.name)}</h3><p>${esc(v.description)}</p>`).join(''));
+  };
   $('params').onclick = e => { const b = e.target.closest('[data-o]'); if (b) openOpt(typeOf(S.product).options.find(o => o.id === +b.dataset.o)); };
   $('opts').onclick = async e => {
     const b = e.target.closest('[data-v]'); if (!b || b.disabled) return;
