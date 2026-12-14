@@ -424,7 +424,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     prices: { std: 1500, prem: 3000 }, style: 300,
   };
   const cuCfg = () => ({ ...CU_DEF, ...(S.data.settings.custom || {}) });
-  const CU = { orient: 'h', ver: 'std', own: false, w: 100, h: 70, style: 'asis', frame: null };
+  const CU_START = { orient: 'h', ver: 'std', own: false, w: 100, h: 70, style: 'asis', frame: null };
+  const CU = { ...CU_START, done: {} };   // done — на каких шагах человек уже сам выбрал (до выбора ничего не подсвечено)
   const cuType = () => S.data.types.find(t => t.base !== 'poster' && t.options.some(o => o.kind === 'size'));
   const cuOpt = (t, test) => t && t.options.find(test);
   const isPrem = v => v && /прем/i.test(v.name);
@@ -476,11 +477,14 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   const cuSteps = () => ['orient', 'ver', 'size', ...(CU.ver === 'prem' && cuOpt(cuType(), o => o.kind === 'frame') ? ['frame'] : []), 'style', 'done'];
   function openCustom() {
     if (!cuType()) return toast('Свою картину пока заказать нельзя');
+    Object.assign(CU, CU_START, { done: {} });
     cuStep = 0; cuDir = 1; haptic.tap(); openSheet('custom'); cuRender();
   }
   // две большие карточки с золотым бегунком, который переезжает к выбранной — как переключатель в каталоге
-  const pick = (k, cur, items) => `<div class="cu-pick" data-k="${k}"><i class="cu-ind" style="--x:${Math.max(0, items.findIndex(i => i[0] === cur))}"></i>
-    ${items.map(([v, ic, b, sm]) => `<button class="${v === cur ? 'on' : ''}" data-v="${v}"><span class="ic">${ic}</span><b>${b}</b><small>${sm}</small></button>`).join('')}</div>`;
+  // пока человек сам не выбрал, ничего не подсвечено; после выбора золотая рамка стоит на выбранной карточке
+  const pick = (k, cur, items) => { const on = CU.done[k] ? cur : null;
+    return `<div class="cu-pick${on == null ? ' none' : ''}" data-k="${k}"><i class="cu-ind" style="--x:${Math.max(0, items.findIndex(i => i[0] === on))}"></i>
+    ${items.map(([v, ic, b, sm]) => `<button class="${v === on ? 'on' : ''}" data-v="${v}"><span class="ic">${ic}</span><b>${b}</b><small>${sm}</small></button>`).join('')}</div>`; };
   function cuStepHtml(st) {
     const c = cuCfg(), vr = cuVerValue(), [fw, fh] = cuFixed();
     const sz = (o, v) => c.sizes[o][v].join('×') + ' см';
@@ -489,13 +493,13 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if (st === 'ver') return `<h2>Какую версию выбираем?</h2>` + pick('ver', CU.ver,
       [['std', ICO.std, 'Стандарт', `${money(c.prices.std)} · без рамы`], ['prem', ICO.prem, 'Премиум', `${money(c.prices.prem)} · с рамой`]])
       + (vr && vr.description ? `<p class="cu-hint">${esc(vr.description)}</p>` : '');
-    if (st === 'size') return `<h2>Какой размер?</h2>` + pick('own', CU.own ? 'own' : 'fix',
+    if (st === 'size') return `<h2>Какой размер?</h2>` + pick('size', CU.own ? 'own' : 'fix',
       [['fix', ICO.fix, `${fw}×${fh} см`, 'наш размер'], ['own', ICO.own, 'Свой размер', 'цена по размеру']])
-      + `<div class="cu-own" ${CU.own ? '' : 'hidden'}><input id="cuW" type="number" inputmode="numeric" min="20" max="200" value="${CU.w}"><span>×</span>
+      + `<div class="cu-own" ${CU.own && CU.done.size ? '' : 'hidden'}><input id="cuW" type="number" inputmode="numeric" min="20" max="200" value="${CU.w}"><span>×</span>
          <input id="cuH" type="number" inputmode="numeric" min="20" max="200" value="${CU.h}"><span>см</span></div><p class="cu-hint err" id="cuOwnErr"></p>`;
     if (st === 'frame') {
       const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr.values.filter(v => v.frame_id);
-      if (!fv.some(v => String(v.id) === CU.frame)) CU.frame = String(fv[0].id);
+      if (!fv.some(v => String(v.id) === CU.frame)) CU.frame = null;
       return `<h2>Какая рама?</h2><div class="cu-frames">${fv.map(v => { const f = S.data.frames.find(x => x.id === v.frame_id) || {};
         return `<button class="cu-fr${CU.frame === String(v.id) ? ' on' : ''}" data-frame="${v.id}">${swatch(fr, v)}<span>Рама ${f.number || ''}</span></button>`; }).join('')}</div>`;
     }
@@ -514,11 +518,19 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const steps = cuSteps(); cuStep = Math.min(cuStep, steps.length - 1);
     const st = steps[cuStep], last = cuStep === steps.length - 1;
     $('cuDots').innerHTML = steps.map((_, i) => `<i class="${i < cuStep ? 'past' : i === cuStep ? 'on' : ''}"></i>`).join('');
+    $('cuStepN').textContent = last ? 'Готово' : `Шаг ${cuStep + 1} из ${steps.length - 1}`;
+    $('cuPrev').style.visibility = cuStep ? 'visible' : 'hidden';
     const box = $('cuStepBox');
     box.innerHTML = `<div class="cu-step ${cuDir > 0 ? 'fwd' : 'back'}">${cuStepHtml(st)}</div>`;
     $('cuNext').textContent = last ? 'Оформить заказ' : 'Далее';
     $('cuNext').classList.toggle('final', last);
+    cuNextState();
     cuPriceRender(); cuDraw();
+  }
+  // «Далее» активна, только когда на шаге уже есть выбор (свой размер — когда размеры введены верно)
+  function cuNextState() {
+    const st = cuSteps()[cuStep];
+    $('cuNext').disabled = st !== 'done' && !(st === 'frame' ? CU.frame : CU.done[st] && !(st === 'size' && CU.own && !CU.ownOk));
   }
   function cuGo(d) {
     const n = cuSteps().length;
@@ -528,6 +540,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   }
   function cuPriceRender() {
     const p = cuPrice();
+    if (!CU.done.ver) { $('cuPrice').innerHTML = `<small>от</small> ${money(cuMin())}`; $('cuPriceNote').textContent = ''; return; }
     $('cuPrice').innerHTML = p.exact ? money(p.v) : `<small>≈</small> ${money(p.v)}`;
     $('cuPriceNote').textContent = p.exact ? '' : 'точную цену подтвердит менеджер';
   }
@@ -541,25 +554,30 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   $('custom').addEventListener('click', e => {
     const b = e.target.closest('.cu-pick button'), fr = e.target.closest('[data-frame]');
     if (b) {
-      const grp = b.closest('.cu-pick'), k = grp.dataset.k, v = b.dataset.v;
-      // бегунок переезжает сразу, без перерисовки шага — видно анимацию
+      const grp = b.closest('.cu-pick'), k = grp.dataset.k, v = b.dataset.v, ind = grp.querySelector('.cu-ind');
+      const idx = [...grp.querySelectorAll('button')].indexOf(b);
+      if (grp.classList.contains('none')) {
+        // первый выбор на шаге: рамка сразу появляется на нажатой карточке, без перескока с другой
+        ind.style.transition = 'none'; ind.style.setProperty('--x', idx); void ind.offsetWidth; ind.style.transition = '';
+        grp.classList.remove('none');
+      } else ind.style.setProperty('--x', idx);
       grp.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
-      grp.querySelector('.cu-ind').style.setProperty('--x', [...grp.querySelectorAll('button')].indexOf(b));
-      haptic.sel();
-      if (k === 'own') { CU.own = v === 'own'; grp.parentNode.querySelector('.cu-own').hidden = !CU.own; if (CU.own) { $('cuW').focus(); } }
+      haptic.sel(); CU.done[k] = true;
+      if (k === 'size') { CU.own = v === 'own'; grp.parentNode.querySelector('.cu-own').hidden = !CU.own; if (CU.own) { CU.ownOk = true; $('cuW').focus(); } }
       else { if (k === 'orient' && CU.own && (CU.w >= CU.h) !== (v === 'h')) [CU.w, CU.h] = [CU.h, CU.w]; CU[k] = v; }
-      cuPriceRender(); cuDraw();
+      cuPriceRender(); cuDraw(); cuNextState();
       // выбор сделан — через мгновение следующий шаг (свой размер ждёт ввода)
       clearTimeout(cuAuto);
-      if (!(k === 'own' && CU.own)) cuAuto = setTimeout(() => cuGo(1), 480);
+      if (!(k === 'size' && CU.own)) cuAuto = setTimeout(() => cuGo(1), 420);
       return;
     }
     if (fr) {
       CU.frame = fr.dataset.frame; haptic.sel();
       fr.parentNode.querySelectorAll('.cu-fr').forEach(x => x.classList.toggle('on', x === fr));
-      return cuDraw();
+      cuNextState(); return cuDraw();
     }
-    if (e.target.closest('#cuBack')) { clearTimeout(cuAuto); return cuGo(-1); }
+    if (e.target.closest('#cuBack')) { clearTimeout(cuAuto); return closeSheet('custom'); }
+    if (e.target.closest('#cuPrev')) { clearTimeout(cuAuto); return cuGo(-1); }
     if (e.target.closest('#cuNext')) {
       clearTimeout(cuAuto);
       return cuSteps()[cuStep] === 'done' ? sendCustom(e.target.closest('#cuNext')) : cuGo(1);
@@ -569,7 +587,9 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if (!/^cu[WH]$/.test(e.target.id)) return;
     const w = Math.round(+$('cuW').value), h = Math.round(+$('cuH').value);
     $('cuOwnErr').textContent = (w && (w < 20 || w > 200)) || (h && (h < 20 || h > 200)) ? 'Каждая сторона — от 20 до 200 см' : '';
-    if (w >= 20 && w <= 200 && h >= 20 && h <= 200) { CU.w = w; CU.h = h; CU.orient = w >= h ? 'h' : 'v'; cuPriceRender(); cuDraw(); }
+    CU.ownOk = w >= 20 && w <= 200 && h >= 20 && h <= 200;
+    if (CU.ownOk) { CU.w = w; CU.h = h; CU.orient = w >= h ? 'h' : 'v'; cuPriceRender(); cuDraw(); }
+    cuNextState();
   });
   async function sendCustom(btn) {
     const fr = cuOpt(cuType(), o => o.kind === 'frame'), fv = fr && CU.frame && fr.values.find(v => String(v.id) === CU.frame);

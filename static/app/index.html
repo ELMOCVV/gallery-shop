@@ -112,12 +112,14 @@
     <div class="tx"><small id="gK"></small><b id="gT"></b><p id="gP"></p><p class="gn" id="gN"></p><button id="giftGo"></button></div>
   </div>
 
-  <!-- ваша картина: мастер по шагам -->
+  <!-- ваша картина: мастер по шагам — сверху превью, снизу опрос, экран пополам -->
   <section class="sheet cu" id="custom" hidden>
-    <div class="cu-stage"><button class="cp-back press" id="cuBack" aria-label="Назад"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+    <div class="cu-stage"><button class="cp-back press" id="cuBack" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <div class="cu-badge"><span class="kind custom">CUSTOM</span><b>Ваша картина</b></div>
       <canvas id="cuMock"></canvas><div class="cu-dim" id="cuDim"></div></div>
     <div class="cu-panel">
-      <div class="cu-top"><span class="kind custom">CUSTOM</span><b>Ваша картина</b><div class="cu-dots" id="cuDots"></div></div>
+      <div class="cu-nav"><button class="cu-prev press" id="cuPrev" aria-label="Предыдущий шаг"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <div class="cu-prog"><div class="cu-dots" id="cuDots"></div><span id="cuStepN"></span></div><span class="cu-sp"></span></div>
       <div class="cu-stepbox" id="cuStepBox"></div>
     </div>
     <div class="cu-bar"><div><div class="price" id="cuPrice"></div><div class="cu-pn" id="cuPriceNote"></div></div><button class="buy" id="cuNext">Далее</button></div>
