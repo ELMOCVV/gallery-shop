@@ -134,7 +134,7 @@
   }), { rootMargin: '200px' }) : null;
   function observe(root) { root.querySelectorAll('canvas[data-pid], canvas[data-cu]').forEach(c => lazy ? lazy.observe(c) : paint(c)); }
   async function paint(cv, big) {
-    if ('cu' in cv.dataset) return cuRenderInto(cv, cv.dataset.cu ? JSON.parse(cv.dataset.cu) : { orient: 'h', ver: 'std', style: 'asis' }, { thumb: true });
+    if ('cu' in cv.dataset) { await cuRenderInto(cv, cv.dataset.cu ? JSON.parse(cv.dataset.cu) : { orient: 'h', ver: 'std', style: 'asis' }, { thumb: true }); cv.classList.add('ld'); return; }
     const p = prod(cv.dataset.pid), t = p && typeOf(p);
     if (!p) return;
     const img = await Mockup.loadImage(big ? (p.large_url || p.image_url) : (p.thumb_url || p.image_url));
@@ -144,7 +144,10 @@
     const rp = t && sel ? Shop.renderParams(t, p, sel, S.data.frames) : { base: 'canvas', size: null, frame: null };
     const fit = cv.dataset.fit ? +cv.dataset.fit : 0;
     await Mockup.render(cv, { img, ...rp, crop: { x: p.crop_x, y: p.crop_y }, ...(fit ? { fit } : { thumb: true }) });
+    cv.classList.add('ld');   // картинка готова — плавно проявляем (CSS)
   }
+  // обложки плиток тоже проявляются плавно, когда догрузились
+  document.addEventListener('load', e => { if (e.target.matches && e.target.matches('img.ti')) e.target.classList.add('ld'); }, true);
   const canvasFor = (p, sel) => `<canvas data-pid="${p.id}"${sel ? ` data-sel='${esc(JSON.stringify(sel))}'` : ''}></canvas>`;
   const priceLine = p => p.min_price ? `<small>от</small> ${money(p.min_price)}` : '<small>Цена по запросу</small>';
   // метка «Хит» теперь ставится сама по заказам — ручную такую же не показываем

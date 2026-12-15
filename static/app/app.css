@@ -891,3 +891,12 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
   background: linear-gradient(115deg, rgba(255,255,255,0) 20%, rgba(255,255,255,.20) 50%, rgba(255,255,255,0) 80%);
   transform: translateX(-120%); animation: sweep2 7s ease-in-out infinite; animation-delay: var(--d, 0s); will-change: transform; }
 @keyframes sweep2 { 0%, 70% { transform: translateX(-120%); } 100% { transform: translateX(260%); } }
+/* ===== плавная подгрузка: пока картина грузится — мягкая «дышащая» подложка, потом картина проявляется ===== */
+.card .pic canvas, .row .th canvas, .tile.wall canvas, .duo .p canvas { opacity: 0; transition: opacity .45s ease; }
+.card .pic canvas.ld, .row .th canvas.ld, .tile.wall canvas.ld, .duo .p canvas.ld { opacity: 1; }
+.card .pic:has(canvas:not(.ld))::before, .row .th:has(canvas:not(.ld))::before {
+  content: ''; position: absolute; inset: 14%; border-radius: 6px;
+  background: linear-gradient(100deg, rgba(0,0,0,.05) 30%, rgba(0,0,0,.10) 50%, rgba(0,0,0,.05) 70%);
+  background-size: 220% 100%; animation: ldpulse 1.4s ease-in-out infinite; }
+@keyframes ldpulse { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.tile .ti, .otile .ti { opacity: 0; transition: opacity .5s ease; } .tile .ti.ld, .otile .ti.ld { opacity: 1; }
