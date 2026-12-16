@@ -82,7 +82,7 @@
     const price = Shop.price(t, p, it.sel || {});
     if (!price) return null;
     const names = Shop.visible(t, p, it.sel).map(({ option, values }) => (values.find(v => v.id === it.sel[option.id]) || {}).name).filter(Boolean);
-    return { p, t, price, names };
+    return { p, t, price, names, poster: (t.base || 'canvas') === 'poster' };
   }
   function cleanCart() {
     const ok = cart.filter(it => itemInfo(it));
@@ -1074,7 +1074,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     $('pkSub').textContent = pk.step === 1 ? 'Шаг 1 из 2 · выберите две картины и размер' : `Шаг 2 из 2 · подарок до ${money(giftMax())}`;
     $('st2').classList.toggle('on', pk.step === 2);
     const taken = new Set(pk.sel.map(i => i.product_id));
-    const list = S.data.products.filter(p => p.min_price && typeOf(p) && (pk.step === 1 || !taken.has(p.id)));
+    const list = S.data.products.filter(p => p.min_price && typeOf(p) && baseOf(p) !== 'poster' && (pk.step === 1 || !taken.has(p.id)));
     if (pk.step === 2) list.sort((a, b) => (a.min_price > pk.cap) - (b.min_price > pk.cap));
     $('pkGrid').innerHTML = list.map((p, i) => {
       const n = pk.step === 1 ? pk.sel.findIndex(x => x.product_id === p.id) : -1;
@@ -1228,7 +1228,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
 
   // ---------- мой заказ ----------
   // две самые дорогие картины в заказе — с ними подарок может быть дороже всего
-  const giftPair = () => cart.filter(i => !i.promo).map(it => ({ it, info: itemInfo(it) })).filter(r => r.info)
+  const giftPair = () => cart.filter(i => !i.promo).map(it => ({ it, info: itemInfo(it) })).filter(r => r.info && !r.info.poster)
     .sort((a, b) => b.info.price - a.info.price).slice(0, 2);
   function openGiftFromCart() {
     const paid = giftPair();
@@ -1243,7 +1243,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   const isPremium = it => ((itemInfo(it) || {}).names || []).some(n => /премиум/i.test(n));
   function cartBundle() {
     if (!bundle()) return null;
-    const rows = cart.map((it, i) => ({ it, i, info: itemInfo(it) })).filter(r => r.info && !r.info.ask);
+    // постеры в акции не участвуют: ни как оплачиваемые, ни как подарок
+    const rows = cart.map((it, i) => ({ it, i, info: itemInfo(it) })).filter(r => r.info && !r.info.ask && !r.info.poster);
     const ex = rows.filter(r => r.it.promo), g0 = ex.find(r => r.it.gift);
     if (ex.length === 3 && g0) return { idx: ex.map(r => r.i), gift: g0.i, price: g0.info.price };
     if (rows.length < 3) return null;
@@ -1279,8 +1280,13 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       ? `<button class="gcta press" data-act="gift"><span class="gi">${ICON_GIFT}</span>
           <span class="gx"><b>Третья картина в подарок</b><em>до ${money(giftMax())}</em></span>
           <span class="ga">${ICON_NEXT}</span></button>`
-      : `<button class="hint press" data-act="pick"><b>${esc(pr.title)}</b><div>${esc(pr.text || 'Выберите две картины — третья в подарок')}</div></button>`;
-    return promoBlock + codeBlock() +
+      : null;
+    // в заказе есть постеры, а акция не сложилась — объясняем, почему (одной плашкой с подсказкой акции)
+    const posters = pr && !(B && !B.none) && rows.some(r => r.info.poster);
+    const PN = 'Для участия в акции принимаются только картины — постеры в ней не участвуют.';
+    const block = promoBlock !== null ? (posters ? `<div class="gnote"><b>${esc(pr.title)}</b><span>${PN}</span></div>` : '') + promoBlock
+      : `<button class="hint press" data-act="pick"><b>${esc(pr.title)}</b><div>${esc(pr.text || 'Выберите две картины — третья в подарок')}${posters ? `<br><em class="pn">${PN}</em>` : ''}</div></button>`;
+    return block + codeBlock() +
       `<div class="sum"><div><span>Картины, ${rows.length} шт.</span><span>${money(full)}</span></div>
         ${disc ? `<div class="ds"><span>Акция ${esc(pr ? pr.title : '')}</span><span>−${money(disc)}</span></div>` : ''}
         ${cdisc ? `<div class="ds"><span>Промокод ${esc(code.code)}</span><span>−${money(cdisc)}</span></div>` : ''}

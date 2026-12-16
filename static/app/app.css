@@ -908,3 +908,4 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 .card .pic .kind.new { color: #fff; background: #d6312b; box-shadow: 0 2px 8px rgba(214,49,43,.35); letter-spacing: .1em; }
 /* вертикальные картины в карточке чуть меньше — не упираются в края */
 .card .pic.tall-art canvas { top: 7%; height: 86%; }
+.hint .pn { display: block; margin-top: 4px; font-style: normal; font-size: 12px; opacity: .75; }

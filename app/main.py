@@ -738,6 +738,7 @@ def _price_item(db: Session, types: list, raw: dict):
     if err:
         raise HTTPException(400, f"{product.title}: {err}")
     return {"product_id": product.id, "title": product.title, "type": ptype["name"], "price": price,
+            "poster": ptype.get("base") == "poster",
             "options": [[o["name"], v["name"]] for o, v in chosen],
             # для сообщения менеджеру: размер он знает по картине, рамка — по номеру
             "short": _short_opts(db, chosen),
@@ -826,6 +827,8 @@ def _check_bundle(db: Session, items: list):
     promo = next((p for p in active_promos(db) if p.get("kind") == "bundle3"), None)
     if not promo:
         raise HTTPException(400, "Акция 1+1=3 сейчас не действует")
+    if any(i.get("poster") for i in group):
+        raise HTTPException(400, "Для участия в акции принимаются только картины — постеры в ней не участвуют")
     paid = [i for i in group if not i["gift"]]
     gifts = [i for i in group if i["gift"]]
     if len(paid) != 2 or len(gifts) != 1:
