@@ -83,7 +83,7 @@ def startup():
     with SessionLocal() as db:
         poster_frames_v2(db)
     with SessionLocal() as db:
-        add_photo_frame(db, "migr_frame_silver", "frame_silver.webp", "Рамка серебро", slice_px=119, width_cm=5.5, color="#cfccc4")
+        add_photo_frame(db, "migr_frame_silver", "frame_silver.webp", "Рамка 5826-308", slice_px=119, width_cm=5.5, color="#cfccc4")
 
 
 @app.on_event("startup")
