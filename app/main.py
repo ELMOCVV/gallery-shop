@@ -82,6 +82,8 @@ def startup():
         poster_white_frame(db)
     with SessionLocal() as db:
         poster_frames_v2(db)
+    with SessionLocal() as db:
+        add_photo_frame(db, "migr_frame_silver", "frame_silver.webp", "Рамка серебро", slice_px=119, width_cm=5.5, color="#cfccc4")
 
 
 @app.on_event("startup")
@@ -336,6 +338,32 @@ def poster_frames_v2(db: Session):
             ev = [v for v in (p.enabled_values or []) if v not in (black_v.id, white_v.id)]
             p.enabled_values = ev + [black_v.id, white_v.id]
     db.add(Setting(key="migr_poster_frames_v2", value=True))
+    db.commit()
+
+
+def add_photo_frame(db: Session, key: str, asset: str, name: str, slice_px: int, width_cm: float, color: str):
+    """Один раз: новая рамка-фото для картин (Премиум). Появляется в выборе у всех картин, где есть Премиум."""
+    if db.get(Setting, key):
+        return
+    src = BASE_DIR / "app" / "assets" / asset
+    canvas_ids = [t.id for t in db.scalars(select(ProductType)) if (t.base or "canvas") != "poster"]
+    fopt = db.scalars(select(Option).where(Option.type_id.in_(canvas_ids), Option.kind == "frame")).first() if canvas_ids else None
+    if fopt and src.exists():
+        from sqlalchemy import func
+        frame = Frame(name=name, kind="photo", slice_px=slice_px, color=color, width_cm=width_cm, mat_cm=0, glass=False,
+                      texture_key=storage.put(f"frames/{os.urandom(8).hex()}.webp", src.read_bytes()),
+                      number=(db.scalar(select(func.max(Frame.number))) or 0) + 1,
+                      sort=(db.scalar(select(func.max(Frame.sort))) or 0) + 1)
+        db.add(frame); db.flush()
+        old = db.scalars(select(OptionValue).where(OptionValue.option_id == fopt.id)).all()
+        val = OptionValue(option_id=fopt.id, name=name, frame_id=frame.id, sort=max([v.sort or 0 for v in old] + [0]) + 1)
+        db.add(val); db.flush()
+        olds = {v.id for v in old}
+        for p in db.scalars(select(Product).where(Product.type_id == fopt.type_id)):
+            ev = list(p.enabled_values or [])
+            if any(v in olds for v in ev) and val.id not in ev:   # у картины есть выбор рамки (Премиум) — добавляем новую
+                p.enabled_values = ev + [val.id]
+    db.add(Setting(key=key, value=True))
     db.commit()
 
 
