@@ -294,16 +294,31 @@
     const at = id => { const i = ord.indexOf(id); return i < 0 ? 1e6 : i; };
     return pins.map((p, i) => [p, i]).sort((a, b) => at(a[0].id) - at(b[0].id) || a[1] - b[1]).map(x => x[0]);
   }
+  // порядок правится на месте и сохраняется кнопкой «Сохранить порядок»
+  let HO = null;   // несохранённый порядок (id), null — как сохранено
   function hitsBlock() {
-    const pins = pinnedOrder();
+    const saved = pinnedOrder(), byId = Object.fromEntries(saved.map(p => [p.id, p]));
+    const pins = HO ? [...HO.map(id => byId[id]).filter(Boolean), ...saved.filter(p => !HO.includes(p.id))] : saved;
     if (!pins.length) return '<p class="muted">★ — картина всегда в «Бестселлерах». Отметьте звёздочкой, и здесь можно будет задать их порядок.</p>';
-    return `<div class="hits-box"><div class="hb-h"><b>Бестселлеры на витрине — по порядку</b><span class="muted">первая — слева, переставляйте стрелками. Остальные места занимают самые заказываемые</span></div>
+    return `<div class="hits-box" id="hitsBox"><div class="hb-h"><b>Бестселлеры на витрине — по порядку</b><span class="muted">первая — слева. Переставьте стрелками и нажмите «Сохранить порядок». Остальные места занимают самые заказываемые</span></div>
       <div class="hb-list">${pins.map((p, i) => `<div class="hb"><b class="hb-n">${i + 1}</b>
         ${p.thumb_url ? `<img src="${p.thumb_url}">` : ''}<span>${esc(p.title)}</span>
-        <button class="btn sm sec" data-hmv="${p.id}:-1" ${i ? '' : 'disabled'}>←</button><button class="btn sm sec" data-hmv="${p.id}:1" ${i < pins.length - 1 ? '' : 'disabled'}>→</button></div>`).join('')}</div></div>`;
+        <button class="btn sm sec" data-hmv="${p.id}:-1" ${i ? '' : 'disabled'}>←</button><button class="btn sm sec" data-hmv="${p.id}:1" ${i < pins.length - 1 ? '' : 'disabled'}>→</button></div>`).join('')}</div>
+      <div class="hb-save"><button class="btn" id="hbSave" ${HO ? '' : 'disabled'}>Сохранить порядок</button>${HO ? '<button class="btn sec" id="hbUndo">Отменить</button><span class="muted">есть несохранённые изменения</span>' : '<span class="muted">сохранено</span>'}</div></div>`;
   }
-  async function saveHitsOrder(ids) {
-    try { await api('PUT', '/api/admin-settings', { hits_order: ids }); await reload(); toast('Порядок бестселлеров сохранён'); } catch (e) { fail(e); }
+  function bindHits() {
+    const box = $('hitsBox'); if (!box) return;
+    box.querySelectorAll('[data-hmv]').forEach(b => b.onclick = () => {
+      const [id, d] = b.dataset.hmv.split(':').map(Number), ids = HO ? [...HO] : pinnedOrder().map(p => p.id), i = ids.indexOf(id), j = i + d;
+      if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; HO = ids;
+      box.outerHTML = hitsBlock(); bindHits();
+    });
+    const sv = $('hbSave'); if (sv) sv.onclick = async () => {
+      sv.disabled = true;
+      try { await api('PUT', '/api/admin-settings', { hits_order: HO || pinnedOrder().map(p => p.id) }); HO = null; await reload(); toast('Порядок бестселлеров сохранён — на витрине уже так'); }
+      catch (e) { sv.disabled = false; fail(e); }
+    };
+    const un = $('hbUndo'); if (un) un.onclick = () => { HO = null; box.outerHTML = hitsBlock(); bindHits(); };
   }
   // хиты: место на витрине и сколько раз картину заказывали (видно только здесь, покупателю — нет)
   function hitCell(p) {
@@ -314,10 +329,7 @@
   afterRender.products = () => {
     $('pSearch').oninput = e => { productFilter = e.target.value; const pos = e.target.selectionStart; render(); $('pSearch').focus(); $('pSearch').setSelectionRange(pos, pos); };
     $('pAdd').onclick = () => editProduct(null);
-    $('main').querySelectorAll('[data-hmv]').forEach(b => b.onclick = () => {
-      const [id, d] = b.dataset.hmv.split(':').map(Number), ids = pinnedOrder().map(p => p.id), i = ids.indexOf(id), j = i + d;
-      if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; saveHitsOrder(ids);
-    });
+    bindHits();
     $('main').querySelectorAll('[data-pvis]').forEach(b => b.onclick = async () => {
       const p = D.products.find(x => x.id === +b.dataset.pvis); if (!p) return;
       try { await api('PUT', '/api/admin/products/' + p.id, { is_active: !p.is_active }); await reload(); toast(p.is_active ? 'Картина скрыта' : 'Картина снова на витрине'); } catch (e) { fail(e); }
