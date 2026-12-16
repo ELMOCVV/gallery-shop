@@ -7,7 +7,10 @@ if DATABASE_URL.startswith("sqlite"):
     (BASE_DIR / "data").mkdir(exist_ok=True)
     engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 else:
-    engine = create_engine(DATABASE_URL, pool_pre_ping=True)
+    # synchronous_commit=off: запись не ждёт сброса журнала на диск. Диск базы на Railway временами
+    # «засыпает» на 5–20 с при каждом сбросе, из-за этого любое сохранение в админке висело секундами.
+    # Данные не портятся; при внезапном падении базы могут потеряться только последние доли секунды записей.
+    engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args={"options": "-c synchronous_commit=off"})
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
