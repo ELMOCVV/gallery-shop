@@ -43,6 +43,8 @@ class Frame(Base):
     mat_cm: Mapped[float] = mapped_column(Float, default=0.0)        # паспарту
     glass: Mapped[bool] = mapped_column(Boolean, default=False)
     number: Mapped[int | None] = mapped_column(Integer, nullable=True)  # «Рамка 3» в заказе
+    code: Mapped[str] = mapped_column(String(40), default="")          # код у поставщика (имя файла макапа): 101-434
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)     # скрытую рамку на витрине не предлагаем
     sort: Mapped[int] = mapped_column(Integer, default=0)
 
 

@@ -518,7 +518,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   const isPrem = v => v && /прем/i.test(v.name);
   const cuVerValue = (ver = CU.ver) => { const vr = cuOpt(cuType(), o => /верси/i.test(o.name)); return vr && vr.values.find(v => isPrem(v) === (ver === 'prem')); };
   const frameShort = n => { const t = String(n || '').replace(/багет|рамка/gi, '').replace(/деревянн\S*/gi, '').replace(/\s+/g, ' ').trim() || String(n || '');
-    return t[0] ? t[0].toUpperCase() + t.slice(1) : t; };
+    return /^\d+$/.test(t) ? '№ ' + t : t[0] ? t[0].toUpperCase() + t.slice(1) : t; };
   const cuFrameOf = c => (c.ver === 'prem' && c.frame && S.data.frames.find(f => f.id === +c.frame)) || null;
   const cuSizeOf = c => c.own ? [c.w, c.h] : cuCfg().sizes[c.orient][c.ver];
   // цена одной «Вашей картины»: стандартный размер — по таблице (+ доплата за кастом); свой размер — цену назовёт менеджер
@@ -527,7 +527,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   // что писать о картине в корзине и менеджеру
   function cuNames(c) {
     const vr = cuVerValue(c.ver), f = cuFrameOf(c), [w, h] = cuSizeOf(c);
-    return [vr ? vr.name : (c.ver === 'prem' ? 'Премиум' : 'Стандарт'), f && `Рамка «${frameShort(f.name)}»${f.number ? ` (№${f.number})` : ''}`,
+    return [vr ? vr.name : (c.ver === 'prem' ? 'Премиум' : 'Стандарт'), f && (/^рамка\s+\d+$/i.test(f.name) ? f.name : `Рамка «${frameShort(f.name)}»`),
       `${w}×${h} см${c.own ? ' (свой размер)' : ''}`, CU_STYLE[c.style][0]].filter(Boolean);
   }
   const CUSTOM_P = { id: 'custom', title: 'Ваша картина' };
@@ -761,7 +761,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   // mode: cart — обычная покупка; pick — выбор для акции; gift — выбор подарка (не дороже pk.cap)
   const C = { g: null, view: { s: 1, tx: 0, ty: 0 }, open: null, K: 1, W: 0, H: 0, bb: null, st: {} };
   const kindOf = o => o.kind === 'size' ? 'size' : o.kind === 'frame' ? 'frame' : 'choice';
-  const shortName = v => { const n = (v.name || '').replace(/^(Багет|Рамка)\s+/i, '').replace(/\s+деревянная$/i, ''); return n.charAt(0).toUpperCase() + n.slice(1); };
+  const shortName = v => { const n = (v.name || '').replace(/^(Багет|Рамка)\s+/i, '').replace(/\s+деревянная$/i, ''); return /^\d+$/.test(n) ? '№ ' + n : n.charAt(0).toUpperCase() + n.slice(1); };
   const SIZE_PICK = false;   // выбор размера пока выключен: размер показывается справа для информации
   const FRAME_ADD_CM = 10;   // рамка Премиума добавляет к размеру по 10 см в ширину и высоту
   const visOpts = () => Shop.visible(typeOf(S.product), S.product, S.sel);

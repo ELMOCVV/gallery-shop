@@ -90,8 +90,14 @@ def startup():
             ("migr_frame_3220_5135", "frame_3220-5135.webp", "Рамка 3220-5135", 123, "#e6e6e3"),
             ("migr_frame_4333_077_1", "frame_4333-077-1.webp", "Рамка 4333-077-1", 136, "#7d7b74"),
             ("migr_frame_4614_287", "frame_4614-287.webp", "Рамка 4614-287", 162, "#4a3524"),
+            ("migr_frame_149_161", "frame_149-161.webp", "Рамка 149-161", 88, "#493e34"),
+            ("migr_frame_1636_a189", "frame_1636-a189.webp", "Рамка 1636-a189", 150, "#3d3731"),
+            ("migr_frame_1636_g232", "frame_1636-g232.webp", "Рамка 1636-g232", 151, "#7d5e36"),
+            ("migr_frame_5826_33", "frame_5826-33.webp", "Рамка 5826-33", 133, "#543f2f"),
         ]:
             add_photo_frame(db, key, asset, name, slice_px=sl, width_cm=5.5, color=col)
+    with SessionLocal() as db:
+        frames_v3(db)
 
 
 @app.on_event("startup")
@@ -359,6 +365,7 @@ def add_photo_frame(db: Session, key: str, asset: str, name: str, slice_px: int,
     if fopt and src.exists():
         from sqlalchemy import func
         frame = Frame(name=name, kind="photo", slice_px=slice_px, color=color, width_cm=width_cm, mat_cm=0, glass=False,
+                      code=asset.removeprefix("frame_").rsplit(".", 1)[0].replace("silver", "5826-308"),
                       texture_key=storage.put(f"frames/{os.urandom(8).hex()}.webp", src.read_bytes()),
                       number=(db.scalar(select(func.max(Frame.number))) or 0) + 1,
                       sort=(db.scalar(select(func.max(Frame.sort))) or 0) + 1)
@@ -373,6 +380,69 @@ def add_photo_frame(db: Session, key: str, asset: str, name: str, slice_px: int,
                 p.enabled_values = ev + [val.id]
     db.add(Setting(key=key, value=True))
     db.commit()
+    if db.get(Setting, "migr_frames_v3"):
+        renumber_canvas_frames(db)
+
+
+def canvas_frame_option(db: Session):
+    canvas_ids = [t.id for t in db.scalars(select(ProductType)) if (t.base or "canvas") != "poster"]
+    return db.scalars(select(Option).where(Option.type_id.in_(canvas_ids), Option.kind == "frame")).first() if canvas_ids else None
+
+
+def renumber_canvas_frames(db: Session):
+    """Рамки картин называются по месту в списке: «Рамка 1», «Рамка 2»… — как их расставили в админке.
+    Скрытые — в конце, без номера. Код поставщика (101-434) остаётся в рамке и пишется в заказе."""
+    fopt = canvas_frame_option(db)
+    if not fopt:
+        return
+    vals = [v for v in db.scalars(select(OptionValue).where(OptionValue.option_id == fopt.id)) if v.frame_id]
+    frames = {f.id: f for f in db.scalars(select(Frame).where(Frame.id.in_([v.frame_id for v in vals])))}
+    vals.sort(key=lambda v: (not (frames.get(v.frame_id) and frames[v.frame_id].is_active), v.sort or 0, v.id))
+    n = 0
+    for i, v in enumerate(vals):
+        f = frames.get(v.frame_id)
+        if not f:
+            continue
+        if f.is_active:
+            n += 1
+            f.number, f.name, v.name, v.sort = n, f"Рамка {n}", f"Рамка {n}", n
+        else:
+            f.number, v.sort = None, 1000 + i
+            f.name = v.name = f"Рамка {f.code}" if f.code else f.name
+    db.commit()
+
+
+def frames_v3(db: Session):
+    """Один раз (16.12): у картин остаются только рамки с кодом поставщика; золото, дуб и чёрная убираются.
+    Дальше рамки нумеруются по порядку в админке."""
+    if db.get(Setting, "migr_frames_v3"):
+        return
+    fopt = canvas_frame_option(db)
+    if fopt:
+        vals = [v for v in db.scalars(select(OptionValue).where(OptionValue.option_id == fopt.id)) if v.frame_id]
+        gone = []
+        for v in vals:
+            f = db.get(Frame, v.frame_id)
+            m = re.match(r"^(?:рамка|багет)\s+(\d[\w-]*)$", (f.name if f else "").strip(), re.I)
+            if f and m:
+                f.code = f.code or m.group(1)
+            else:
+                gone.append(v)
+        gone_ids = {v.id for v in gone}
+        for p in db.scalars(select(Product)):
+            ev = list(p.enabled_values or [])
+            if any(x in gone_ids for x in ev):
+                p.enabled_values = [x for x in ev if x not in gone_ids]
+        for v in gone:
+            fid = v.frame_id
+            db.delete(v); db.flush()
+            if fid and not db.scalars(select(OptionValue).where(OptionValue.frame_id == fid)).first():
+                f = db.get(Frame, fid)
+                if f:
+                    db.delete(f)
+    db.add(Setting(key="migr_frames_v3", value=True))
+    db.commit()
+    renumber_canvas_frames(db)
 
 
 def number_frames(db: Session):
@@ -432,7 +502,8 @@ def migrate():
     new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5", "hit": "VARCHAR(10) DEFAULT 'auto'",
                              "tags": "TEXT DEFAULT ''"},
                 "admins": {"token_version": "INTEGER DEFAULT 0"},
-                "frames": {"slice_px": "INTEGER", "number": "INTEGER"},
+                "frames": {"slice_px": "INTEGER", "number": "INTEGER", "code": "VARCHAR(40) DEFAULT ''",
+                           "is_active": "BOOLEAN DEFAULT TRUE"},
                 "categories": {"cover_key": "VARCHAR(300)", "tile": "VARCHAR(8) DEFAULT 'sq'", "cover_product_id": "INTEGER",
                                "cover_x": "FLOAT DEFAULT 0.5", "cover_y": "FLOAT DEFAULT 0.5", "cover_zoom": "FLOAT DEFAULT 1",
                                "on_home": "BOOLEAN DEFAULT FALSE"},
@@ -579,7 +650,7 @@ def manager_username(settings: dict) -> str:
 
 @app.get("/api/catalog")
 def catalog(db: Session = Depends(get_db)):
-    types = type_tree(db)
+    types = type_tree(db, public=True)
     tmap = {t["id"]: t for t in types}
     products = db.scalars(select(Product).where(Product.is_active.is_(True)).order_by(Product.sort, Product.id.desc())).all()
     full = get_settings(db)
@@ -602,7 +673,7 @@ def catalog(db: Session = Depends(get_db)):
         "settings": settings,
         "categories": categories(db),
         "types": types,
-        "frames": frames_list(db),
+        "frames": frames_list(db, public=True),
         "products": pub,
         "promos": active_promos(db),
         "hits": hit_ids(db, settings, products),   # только порядок, без количества заказов
@@ -707,7 +778,7 @@ def _price_custom(db: Session, types: list, raw: dict):
             frame = db.get(Frame, int(c.get("frame") or 0))
         except (TypeError, ValueError):
             frame = None
-        if not frame:
+        if not frame or frame.is_active is False:
             raise HTTPException(400, "Ваша картина: выберите рамку")
     price = None if own else int(cfg["prices"][ver]) + (int(cfg["style"]) if style == "art" else 0)
     ver_name = "Премиум" if ver == "prem" else "Стандарт"
@@ -716,7 +787,7 @@ def _price_custom(db: Session, types: list, raw: dict):
     vv = vo and next((v for v in vo["values"] if bool(re.search("прем", v["name"], re.I)) == (ver == "prem")), None)
     if vv:
         ver_name = vv["name"]
-    names = [ver_name] + ([f"Рамка «{_frame_short(frame.name)}»" + (f" (№{frame.number})" if frame.number else "")] if frame else []) \
+    names = [ver_name] + ([_frame_label(frame, frame.name)] if frame else []) \
         + [f"{w}×{h} см" + (" (свой размер)" if own else ""), CUSTOM_STYLE[style]]
     if own and (raw.get("promo") or raw.get("gift")):
         raise HTTPException(400, "Картина своего размера не участвует в акции")
@@ -726,14 +797,20 @@ def _price_custom(db: Session, types: list, raw: dict):
             "promo": bool(raw.get("promo")), "gift": bool(raw.get("gift"))}
 
 
+def _frame_label(fr, fallback: str) -> str:
+    """Рамка в заказе: номер, как на витрине, и код поставщика — по нему рамку и заказывают."""
+    if fr and fr.code:
+        return f"Рамка {fr.number or ''} (код {fr.code})".replace("  ", " ")
+    return (fr.name if fr else None) or fallback
+
+
 def _short_opts(db: Session, chosen: list) -> list[str]:
     out = []
     for o, v in chosen:
         if o.get("kind") == "size":
             continue
         if o.get("kind") == "frame" and v.get("frame_id"):
-            fr = db.get(Frame, v["frame_id"])
-            out.append(f"Рамка {fr.number}" if fr and fr.number else v["name"])
+            out.append(_frame_label(db.get(Frame, v["frame_id"]), v["name"]))
         else:
             out.append(v["name"])
     return out
@@ -775,7 +852,7 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
         raise HTTPException(400, "Заказ пуст")
     if len(raw_items) > MAX_ITEMS:
         raise HTTPException(400, "Слишком много позиций")
-    types = type_tree(db)
+    types = type_tree(db, public=True)
     items = [(_price_custom if isinstance(r, dict) and r.get("custom") else _price_item)(db, types, r if isinstance(r, dict) else {})
              for r in raw_items]
     promo = _check_bundle(db, items)
@@ -821,7 +898,8 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
         await notify_order(db, order)
 
     manager = manager_username(settings)
-    message = f"Здравствуйте! Хочу заказать:\n\n{order_text}\n\nЗаказ №{order.id}"
+    # покупателю — без кодов поставщика: они только в админке и в боте
+    message = f"Здравствуйте! Хочу заказать:\n\n{re.sub(r' \(код [^)]*\)', '', order_text)}\n\nЗаказ №{order.id}"
     return {"order_id": order.id, "text": message, "manager": manager,
             "url": f"https://t.me/{manager}?text={quote(message)}"}
 
@@ -1184,6 +1262,42 @@ def _keys(obj) -> set:
 
 def _404():
     raise HTTPException(404)
+
+
+@app.post("/api/admin-frames/order")
+def canvas_frames_order(data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    """Новый порядок рамок картин (id рамок сверху вниз) — номера на витрине пересчитываются."""
+    fopt = canvas_frame_option(db)
+    if not fopt:
+        raise HTTPException(404)
+    pos = {int(i): n for n, i in enumerate(data.get("ids", []), start=1)}
+    for v in db.scalars(select(OptionValue).where(OptionValue.option_id == fopt.id)):
+        if v.frame_id in pos:
+            v.sort = pos[v.frame_id]
+    db.commit()
+    renumber_canvas_frames(db)
+    return {"ok": True}
+
+
+@app.put("/api/admin-frames/{fid}")
+def canvas_frame_edit(fid: int, data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    """Код поставщика и «скрыта / показана». Скрытая уходит в конец, номера остальных сдвигаются."""
+    f = db.get(Frame, fid)
+    if not f:
+        raise HTTPException(404)
+    if "code" in data:
+        f.code = str(data["code"] or "").strip()[:40]
+    if "is_active" in data:
+        on = bool(data["is_active"])
+        if on and not f.is_active:   # вернули — встаёт в конец видимых
+            fopt = canvas_frame_option(db)
+            v = fopt and db.scalars(select(OptionValue).where(OptionValue.option_id == fopt.id, OptionValue.frame_id == f.id)).first()
+            if v:
+                v.sort = 999
+        f.is_active = on
+    db.commit()
+    renumber_canvas_frames(db)
+    return {"ok": True}
 
 
 SORTABLE = {"categories", "types", "options", "values", "frames", "products", "promos"}

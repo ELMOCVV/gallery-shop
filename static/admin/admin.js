@@ -262,26 +262,32 @@
   SECTIONS.products = () => {
     const q = productFilter.toLowerCase();
     const list = D.products.filter(p => !q || p.title.toLowerCase().includes(q));
-    const typeName = id => (D.types.find(t => t.id === id) || {}).name || '—';
     return `<div class="head"><h2>Товары <span class="muted">${D.products.length}</span></h2>
       <input id="pSearch" placeholder="Поиск по названию" value="${esc(productFilter)}" style="width:240px">
       <button class="btn" id="pAdd">+ Добавить товар</button></div>
       ${q ? '<p class="muted">Во время поиска перетаскивание отключено.</p>' : ''}
       <table class="t"><thead><tr><th></th><th></th><th>Название</th><th>Категория</th><th>Тип</th><th>Цена от</th><th title="Звёздочка — картина всегда в «Бестселлерах»">Бестселлер</th><th>Метки</th><th></th></tr></thead>
       <tbody ${q ? '' : 'data-sortable="products"'}>
-      ${list.map((p, i) => `<tr class="${p.is_active ? '' : 'off'}" data-id="${p.id}">
-        <td>${q ? '' : grip(i + 1)}</td>
+      ${list.filter(p => p.is_active).map((p, i) => pRow(p, i, q)).join('') || (list.length ? '' : '<tr><td colspan="9" class="muted">Товаров пока нет</td></tr>')}
+      </tbody>
+      ${list.some(p => !p.is_active) ? `<tbody><tr class="sep"><td colspan="9" class="muted">Скрытые — на витрине не показываются</td></tr>
+      ${list.filter(p => !p.is_active).map(p => pRow(p, -1, q)).join('')}</tbody>` : ''}
+      </table>`;
+  };
+  function pRow(p, i, q) {
+    return `<tr class="${p.is_active ? '' : 'off'}" data-id="${p.id}">
+        <td>${q || i < 0 ? '' : grip(i + 1)}</td>
         <td>${p.thumb_url ? `<img class="th" src="${p.thumb_url}">` : ''}</td>
-        <td><b>${esc(p.title)}</b>${baseOfType(p.type_id) === 'poster' ? ' <span class="muted">(постер)</span>' : ''}${p.is_active ? '' : ' <span class="muted">(скрыт)</span>'}</td>
+        <td><b>${esc(p.title)}</b>${baseOfType(p.type_id) === 'poster' ? ' <span class="muted">(постер)</span>' : ''}${p.is_active ? '' : ' <span class="pill off">скрыта</span>'}</td>
         <td>${esc(catName(p.category_id))}</td><td>${esc(typeName(p.type_id))}</td>
         <td>${p.min_price ? p.min_price + ' ' + esc(D.settings.currency) : '<span class="muted">нет цен</span>'}</td>
         <td>${hitCell(p)}</td>
         <td>${(p.badges || []).map(b => `<span class="pill">${esc(b)}</span>`).join('')}</td>
         <td class="act"><button class="btn sm sec" data-edit="${p.id}">Изменить</button>
-          <button class="btn danger" data-del="products:${p.id}" data-confirm="Удалить товар «${esc(p.title)}»?">Удалить</button></td></tr>`).join('')
-        || '<tr><td colspan="9" class="muted">Товаров пока нет</td></tr>'}
-      </tbody></table>`;
-  };
+          <button class="btn sm ${p.is_active ? 'sec' : ''}" data-pvis="${p.id}">${p.is_active ? 'Скрыть' : 'Показать'}</button>
+          <button class="btn danger" data-del="products:${p.id}" data-confirm="Удалить товар «${esc(p.title)}»?">Удалить</button></td></tr>`;
+  }
+  const typeName = id => (D.types.find(t => t.id === id) || {}).name || '—';
   // хиты: место на витрине и сколько раз картину заказывали (видно только здесь, покупателю — нет)
   function hitCell(p) {
     const n = (D.hit_stats || {})[p.id] || 0, place = (D.hits || []).indexOf(p.id);
@@ -291,6 +297,10 @@
   afterRender.products = () => {
     $('pSearch').oninput = e => { productFilter = e.target.value; const pos = e.target.selectionStart; render(); $('pSearch').focus(); $('pSearch').setSelectionRange(pos, pos); };
     $('pAdd').onclick = () => editProduct(null);
+    $('main').querySelectorAll('[data-pvis]').forEach(b => b.onclick = async () => {
+      const p = D.products.find(x => x.id === +b.dataset.pvis); if (!p) return;
+      try { await api('PUT', '/api/admin/products/' + p.id, { is_active: !p.is_active }); await reload(); toast(p.is_active ? 'Картина скрыта' : 'Картина снова на витрине'); } catch (e) { fail(e); }
+    });
     $('main').querySelectorAll('[data-star]').forEach(b => b.onclick = async () => {
       const p = D.products.find(x => x.id === +b.dataset.star); if (!p) return;
       const hit = p.hit === 'pin' ? 'auto' : 'pin';
@@ -956,15 +966,39 @@
   // =====================================================================
   // РАМКИ
   // =====================================================================
-  SECTIONS.frames = () => `<div class="head"><h2>Шаблоны рамок</h2></div>
-    <p class="muted" style="margin-top:-8px"><b>№</b> — номер рамки: в сообщении менеджеру она так и называется, «Рамка 3».<br><b>Фото рамки (лучший вариант)</b> — PNG настоящей рамки, снятой ровно спереди, с прозрачным окном внутри
-      (как слой «РАМКА» из PSD). Углы берутся с фото как есть, стороны растягиваются — рамка подходит под любой размер. Толщина определяется сама.<br>
-      Текстура-полоса — горизонтальная полоса рамки: вдоль полосы идёт волокно, верхний край — внешний край рамки, нижний — у картины.
-      Подойдёт фото стороны настоящей рамки, обрезанное в длинную полосу. Ширина в см задаёт толщину рамки — на маленьких размерах она смотрится толще, как в жизни.</p>
+  // рамки картин (Премиум): порядок в этом списке = номер на витрине («Рамка 1, 2, 3…»), код — для заказа у поставщика
+  function canvasFrames() {
+    const t = D.types.find(t => (t.base || 'canvas') !== 'poster' && t.options.some(o => o.kind === 'frame'));
+    const o = t && t.options.find(o => o.kind === 'frame');
+    const vals = o ? [...o.values].filter(v => v.frame_id).sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.id - b.id) : [];
+    return vals.map(v => D.frames.find(f => f.id === v.frame_id)).filter(Boolean);
+  }
+  SECTIONS.frames = () => {
+    const cf = canvasFrames(), on = cf.filter(f => f.is_active !== false), off = cf.filter(f => f.is_active === false);
+    const ids = new Set(cf.map(f => f.id));
+    const card = (f, i) => `<div class="cfr ${f.is_active === false ? 'off' : ''}" data-id="${f.id}">
+        ${f.is_active === false ? '<span class="drag dis">⠿</span>' : grip(i + 1)}
+        <div class="frame-prev"><canvas data-fprev="${f.id}"></canvas></div>
+        <div class="cfr-n"><b>${f.is_active === false ? 'Рамка' : 'Рамка ' + (i + 1)}</b>${f.is_active === false ? '<span class="pill off">скрыта</span>' : ''}</div>
+        <label class="cfr-code">Код поставщика<input data-code="${f.id}" value="${esc(f.code || '')}" placeholder="101-434"></label>
+        <div class="cfr-act">${f.is_active === false ? '' : `<button class="btn sm sec" data-mv="${f.id}:-1" ${i ? '' : 'disabled'}>↑</button><button class="btn sm sec" data-mv="${f.id}:1" ${i < on.length - 1 ? '' : 'disabled'}>↓</button>`}
+          <button class="btn sm ${f.is_active === false ? '' : 'sec'}" data-hide="${f.id}">${f.is_active === false ? 'Показать' : 'Скрыть'}</button></div></div>`;
+    return `<div class="head"><h2>Рамки для картин <span class="muted">${on.length}</span></h2></div>
+    <p class="muted" style="margin-top:-8px">Как стоят здесь — так и нумеруются на витрине: «Рамка 1», «Рамка 2»… Переставляйте за ⠿ или стрелками.<br>
+      В заказ приходит номер и <b>код поставщика</b> — по нему рамку и заказывать. Скрытая рамка на витрине не показывается и уходит вниз.</p>
+    <div class="cfr-list" data-sortable="cframes" data-local="1">${on.map(card).join('')}</div>
+    ${off.length ? `<div class="cfr-list">${off.map(card).join('')}</div>` : ''}
+    <details class="adv" style="margin-top:22px"><summary>Другие шаблоны рамок (постеры)</summary>
+    <p class="muted"><b>№</b> — номер рамки. <b>Фото рамки</b> — PNG настоящей рамки, снятой ровно спереди, с прозрачным окном внутри.
+      Текстура-полоса — горизонтальная полоса рамки. Ширина в см задаёт толщину рамки.</p>
     <table class="t"><thead><tr><th></th><th>Вид</th><th>№</th><th>Название</th><th>Тип</th><th>Цвет / текстура</th><th>Ширина, см</th><th>Паспарту, см</th><th>Стекло</th><th></th></tr></thead>
-    <tbody data-sortable="frames">${D.frames.map((f, i) => frameRow(f, i)).join('')}</tbody>
+    <tbody data-sortable="frames">${D.frames.filter(f => !ids.has(f.id)).map((f, i) => frameRow(f, i)).join('')}</tbody>
     <tbody>${frameRow({ id: null, name: '', kind: 'color', color: '#1a1a1a', width_cm: 2, mat_cm: 0, glass: false })}</tbody>
-    </table>`;
+    </table></details>`;
+  };
+  async function cfSaveOrder(order) {
+    try { await api('POST', '/api/admin-frames/order', { ids: order }); await reload(); toast('Порядок сохранён — номера на витрине обновлены'); } catch (e) { fail(e); }
+  }
   function frameRow(f, i) {
     const isNew = !f.id;
     return `<tr data-row ${isNew ? '' : `data-id="${f.id}"`}>
@@ -986,6 +1020,21 @@
   }
   let demoImg = null;
   afterRender.frames = async () => {
+    const list = document.querySelector('[data-sortable="cframes"]');
+    if (list) list.addEventListener('localorder', e => cfSaveOrder(e.detail));
+    $('main').querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
+      const [id, d] = b.dataset.mv.split(':').map(Number), order = canvasFrames().filter(f => f.is_active !== false).map(f => f.id);
+      const i = order.indexOf(id), j = i + d; if (i < 0 || j < 0 || j >= order.length) return;
+      [order[i], order[j]] = [order[j], order[i]]; cfSaveOrder(order);
+    });
+    $('main').querySelectorAll('[data-hide]').forEach(b => b.onclick = async () => {
+      const f = D.frames.find(x => x.id === +b.dataset.hide); if (!f) return;
+      try { await api('PUT', '/api/admin-frames/' + f.id, { is_active: f.is_active === false }); await reload();
+        toast(f.is_active === false ? 'Рамка снова на витрине' : 'Рамка скрыта'); } catch (e) { fail(e); }
+    });
+    $('main').querySelectorAll('[data-code]').forEach(inp => inp.onchange = async () => {
+      try { await api('PUT', '/api/admin-frames/' + inp.dataset.code, { code: inp.value }); await reload(); toast('Код сохранён'); } catch (e) { fail(e); }
+    });
     if (!demoImg) { const p = D.products.find(x => x.large_url); demoImg = p ? await Mockup.loadImage(p.large_url) : null; }
     if (!demoImg) return;
     document.querySelectorAll('[data-fprev]').forEach(cv => {

@@ -44,10 +44,14 @@ def get_settings(db: Session) -> dict:
     return out
 
 
-def type_tree(db: Session) -> list[dict]:
+def type_tree(db: Session, public: bool = False) -> list[dict]:
+    """public — для витрины и проверки заказа: без скрытых рамок."""
     types = db.scalars(select(ProductType).order_by(ProductType.sort, ProductType.id)).all()
     options = db.scalars(select(Option).order_by(Option.sort, Option.id)).all()
     values = db.scalars(select(OptionValue).order_by(OptionValue.sort, OptionValue.id)).all()
+    if public:
+        hidden = set(db.scalars(select(Frame.id).where(Frame.is_active.is_(False))))
+        values = [v for v in values if not (v.frame_id and v.frame_id in hidden)]
     out = []
     for t in types:
         d = row(t)
@@ -62,10 +66,15 @@ def type_tree(db: Session) -> list[dict]:
     return out
 
 
-def frames_list(db: Session) -> list[dict]:
+def frames_list(db: Session, public: bool = False) -> list[dict]:
+    """public — для витрины: без скрытых рамок и без кодов поставщика."""
     res = []
     for f in db.scalars(select(Frame).order_by(Frame.sort, Frame.id)):
+        if public and f.is_active is False:
+            continue
         d = row(f)
+        if public:
+            d.pop("code", None)
         d["texture_url"] = media_url(f.texture_key)
         res.append(d)
     return res

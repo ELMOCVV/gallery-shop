@@ -352,3 +352,18 @@ details.adv { margin-top: 4px; } details.adv > summary { cursor: pointer; paddin
 .star.on { color: var(--acc2); text-shadow: 0 1px 3px rgba(169,132,63,.4); }
 /* на телефоне меню — одна прокручиваемая строка: частые разделы первыми, «Ещё» не нужно */
 @media (max-width: 760px) { .nav-more { display: contents; } .nav-more > summary { display: none; } }
+/* рамки картин: список карточек — порядок = номер на витрине */
+.cfr-list { display: flex; flex-direction: column; gap: 8px; }
+.cfr-list + .cfr-list { margin-top: 14px; }
+.cfr { display: flex; align-items: center; gap: 14px; background: #fff; border: 1px solid var(--line, #e8e2d6); border-radius: 12px; padding: 8px 12px; }
+.cfr.off { opacity: .6; background: #f6f3ee; }
+.cfr.dragging { box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+.cfr .frame-prev { flex: none; }
+.cfr-n { min-width: 92px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.cfr-n b { font-size: 15px; }
+.cfr-code { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.cfr-code input { width: 140px; }
+.cfr-act { margin-left: auto; display: flex; gap: 6px; }
+.drag.dis { opacity: .3; cursor: default; }
+@media (max-width: 760px) { .cfr { flex-wrap: wrap; gap: 8px 10px; } .cfr-act { margin-left: 0; width: 100%; } .cfr-act .btn:last-child { margin-left: auto; } }
+.t tr.sep td { background: #f6f3ee; font-size: 12px; padding: 6px 10px; }
