@@ -249,7 +249,10 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
   function catProducts(id) {
     if (id === 'new') return S.data.new.map(prod).filter(Boolean);
     const ids = new Set([id, ...subsOf(id).map(c => c.id)]);
-    return S.data.products.filter(p => ids.has(p.category_id));
+    // внутри фильма — по номеру работы: №1, №2 … (картина и постер с одним номером — картина первой); без номера — в конце
+    const num = p => { const m = /№\s*(\d+)/.exec(p.title || ''); return m ? +m[1] : 1e9; };
+    return S.data.products.filter(p => ids.has(p.category_id))
+      .sort((a, b) => num(a) - num(b) || (baseOf(a) === 'poster') - (baseOf(b) === 'poster') || a.title.localeCompare(b.title, 'ru'));
   }
   function catCover(c) {
     if (c.cover_url) return c.cover_url;
