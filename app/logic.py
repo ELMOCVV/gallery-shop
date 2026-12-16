@@ -157,6 +157,9 @@ def hit_ids(db: Session, settings: dict, products: list[Product]) -> list[int]:
     """Хиты: сначала закреплённые вручную, потом самые заказываемые. Скрытые — никогда."""
     n = max(0, int(settings.get("hits_count") or 6))
     pinned = [p.id for p in products if p.hit == "pin"]
+    # порядок закреплённых задаётся в админке (hits_order); новые закреплённые — в конце
+    order = {pid: i for i, pid in enumerate(settings.get("hits_order") or [])}
+    pinned.sort(key=lambda pid: order.get(pid, 10 ** 6))
     cnt = order_counts(db, settings.get("hits_days") or 30)
     ok = {p.id for p in products if p.hit not in ("pin", "hide")}
     auto = [pid for pid, c in cnt.most_common() if pid in ok and c > 0]

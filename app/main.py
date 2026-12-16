@@ -676,7 +676,7 @@ def catalog(db: Session = Depends(get_db)):
         "frames": frames_list(db, public=True),
         "products": pub,
         "promos": active_promos(db),
-        "hits": hit_ids(db, settings, products),   # только порядок, без количества заказов
+        "hits": hit_ids(db, full, products),   # только порядок, без количества заказов
         "new": new_ids(settings, products),
     }
 
@@ -818,7 +818,7 @@ def _short_opts(db: Session, chosen: list) -> list[str]:
 
 
 def _check_bundle(db: Session, items: list):
-    """Акция 1+1=3: в группе акции ровно две платные и одна в подарок; подарок до gift_max (1500 грн) и не дороже самой дешёвой."""
+    """Акция 1+1=3: каждая третья картина в подарок (без ограничения по количеству)."""
     group = [i for i in items if i["promo"]]
     if not group:
         if any(i["gift"] for i in items):
@@ -829,13 +829,20 @@ def _check_bundle(db: Session, items: list):
         raise HTTPException(400, "Акция 1+1=3 сейчас не действует")
     if any(i.get("poster") for i in group):
         raise HTTPException(400, "Для участия в акции принимаются только картины — постеры в ней не участвуют")
+    # каждая третья — в подарок: подарков не больше трети набора; подарок — Стандарт до gift_max,
+    # и на каждый подарок — две оплачиваемые не дешевле его
     paid = [i for i in group if not i["gift"]]
     gifts = [i for i in group if i["gift"]]
-    if len(paid) != 2 or len(gifts) != 1:
-        raise HTTPException(400, "По акции нужно выбрать две картины и одну в подарок")
+    if not gifts or len(gifts) > len(group) // 3:
+        raise HTTPException(400, "По акции каждая третья картина — в подарок: на каждый подарок нужно две оплачиваемые")
     gift_max = int(get_settings(db).get("gift_max") or 1500)
-    if gifts[0]["price"] > min([gift_max] + [i["price"] for i in paid]):
-        raise HTTPException(400, f"Подарок — любая картина до {gift_max} грн")
+    for g in gifts:
+        if g["price"] > gift_max or g.get("ask") or any(re.search("прем", str(v), re.I) for _, v in g.get("options") or []) \
+                or any(re.search("прем", str(x), re.I) for x in (g.get("short") or [])):
+            raise HTTPException(400, f"Подарок — картина в версии Стандарт до {gift_max} грн")
+    for j, g in enumerate(sorted(gifts, key=lambda x: -x["price"])):
+        if sum(1 for i in paid if i["price"] >= g["price"]) < 2 * (j + 1):
+            raise HTTPException(400, "Подарок не может быть дороже оплачиваемых картин")
     return promo
 
 

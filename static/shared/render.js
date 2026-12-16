@@ -228,6 +228,7 @@
     const tex = opts.frame && (opts.frame.kind === 'texture' || opts.frame.kind === 'photo') ? await loadImage(opts.frame.texture_url) : null;
 
     let [Wcm, Hcm] = orient(opts.size, img);
+    const nomW = Wcm, nomH = Hcm;   // подписи на линейках — размер из выбора (50×70), а не расчётный 59,13…
     // постер не обрезаем и не растягиваем: длинная сторона — по размеру, короткая — по пропорции самой картинки,
     // рамка той же толщины просто становится длиннее или короче
     if (opts.base === 'poster' && img.width && img.height) {
@@ -290,7 +291,7 @@
       ctx.restore();
     }
     // где на холсте оказалась картина (в CSS-пикселях): нужно, чтобы ставить метки и наезжать камерой
-    return { x: X / dpr, y: Y / dpr, w: OW / dpr, h: OH / dpr, frame: fw / dpr, wcm: Wcm, hcm: Hcm };
+    return { x: X / dpr, y: Y / dpr, w: OW / dpr, h: OH / dpr, frame: fw / dpr, wcm: Math.round(nomW), hcm: Math.round(nomH) };
   }
 
   global.Shop = Shop;

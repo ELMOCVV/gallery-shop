@@ -367,3 +367,13 @@ details.adv { margin-top: 4px; } details.adv > summary { cursor: pointer; paddin
 .drag.dis { opacity: .3; cursor: default; }
 @media (max-width: 760px) { .cfr { flex-wrap: wrap; gap: 8px 10px; } .cfr-act { margin-left: 0; width: 100%; } .cfr-act .btn:last-child { margin-left: auto; } }
 .t tr.sep td { background: #f6f3ee; font-size: 12px; padding: 6px 10px; }
+/* порядок бестселлеров */
+.hits-box { background: #fff; border: 1px solid var(--line, #e8e2d6); border-radius: 12px; padding: 10px 12px; margin: 0 0 14px; }
+.hb-h { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+.hb-list { display: flex; gap: 8px; flex-wrap: wrap; }
+.hb { display: flex; align-items: center; gap: 6px; background: #f6f3ee; border-radius: 10px; padding: 5px 8px; }
+.hb.dragging { box-shadow: 0 8px 24px rgba(0,0,0,.15); }
+.hb img { width: 34px; height: 34px; object-fit: cover; border-radius: 6px; }
+.hb span { max-width: 160px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hb .btn.sm { padding: 3px 7px; }
+.hb-n { min-width: 18px; text-align: center; color: var(--acc, #a8843f); }

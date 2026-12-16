@@ -265,7 +265,7 @@
     return `<div class="head"><h2>Товары <span class="muted">${D.products.length}</span></h2>
       <input id="pSearch" placeholder="Поиск по названию" value="${esc(productFilter)}" style="width:240px">
       <button class="btn" id="pAdd">+ Добавить товар</button></div>
-      ${q ? '<p class="muted">Во время поиска перетаскивание отключено.</p>' : ''}
+      ${q ? '<p class="muted">Во время поиска перетаскивание отключено.</p>' : hitsBlock()}
       <table class="t"><thead><tr><th></th><th></th><th>Название</th><th>Категория</th><th>Тип</th><th>Цена от</th><th title="Звёздочка — картина всегда в «Бестселлерах»">Бестселлер</th><th>Метки</th><th></th></tr></thead>
       <tbody ${q ? '' : 'data-sortable="products"'}>
       ${list.filter(p => p.is_active).map((p, i) => pRow(p, i, q)).join('') || (list.length ? '' : '<tr><td colspan="9" class="muted">Товаров пока нет</td></tr>')}
@@ -282,12 +282,29 @@
         <td>${esc(catName(p.category_id))}</td><td>${esc(typeName(p.type_id))}</td>
         <td>${p.min_price ? p.min_price + ' ' + esc(D.settings.currency) : '<span class="muted">нет цен</span>'}</td>
         <td>${hitCell(p)}</td>
-        <td>${(p.badges || []).map(b => `<span class="pill">${esc(b)}</span>`).join('')}</td>
+        <td>${(p.badges || []).filter(b => b !== 'Новинка').map(b => `<span class="pill">${esc(b)}</span>`).join('')}</td>
         <td class="act"><button class="btn sm sec" data-edit="${p.id}">Изменить</button>
           <button class="btn sm ${p.is_active ? 'sec' : ''}" data-pvis="${p.id}">${p.is_active ? 'Скрыть' : 'Показать'}</button>
           <button class="btn danger" data-del="products:${p.id}" data-confirm="Удалить товар «${esc(p.title)}»?">Удалить</button></td></tr>`;
   }
   const typeName = id => (D.types.find(t => t.id === id) || {}).name || '—';
+  // бестселлеры со звёздочкой — в каком порядке стоят на витрине (перетащить или стрелками)
+  function pinnedOrder() {
+    const pins = D.products.filter(p => p.hit === 'pin' && p.is_active), ord = D.settings.hits_order || [];
+    const at = id => { const i = ord.indexOf(id); return i < 0 ? 1e6 : i; };
+    return pins.map((p, i) => [p, i]).sort((a, b) => at(a[0].id) - at(b[0].id) || a[1] - b[1]).map(x => x[0]);
+  }
+  function hitsBlock() {
+    const pins = pinnedOrder();
+    if (!pins.length) return '<p class="muted">★ — картина всегда в «Бестселлерах». Отметьте звёздочкой, и здесь можно будет задать их порядок.</p>';
+    return `<div class="hits-box"><div class="hb-h"><b>Бестселлеры на витрине — по порядку</b><span class="muted">первая — слева, переставляйте стрелками. Остальные места занимают самые заказываемые</span></div>
+      <div class="hb-list">${pins.map((p, i) => `<div class="hb"><b class="hb-n">${i + 1}</b>
+        ${p.thumb_url ? `<img src="${p.thumb_url}">` : ''}<span>${esc(p.title)}</span>
+        <button class="btn sm sec" data-hmv="${p.id}:-1" ${i ? '' : 'disabled'}>←</button><button class="btn sm sec" data-hmv="${p.id}:1" ${i < pins.length - 1 ? '' : 'disabled'}>→</button></div>`).join('')}</div></div>`;
+  }
+  async function saveHitsOrder(ids) {
+    try { await api('PUT', '/api/admin-settings', { hits_order: ids }); await reload(); toast('Порядок бестселлеров сохранён'); } catch (e) { fail(e); }
+  }
   // хиты: место на витрине и сколько раз картину заказывали (видно только здесь, покупателю — нет)
   function hitCell(p) {
     const n = (D.hit_stats || {})[p.id] || 0, place = (D.hits || []).indexOf(p.id);
@@ -297,6 +314,10 @@
   afterRender.products = () => {
     $('pSearch').oninput = e => { productFilter = e.target.value; const pos = e.target.selectionStart; render(); $('pSearch').focus(); $('pSearch').setSelectionRange(pos, pos); };
     $('pAdd').onclick = () => editProduct(null);
+    $('main').querySelectorAll('[data-hmv]').forEach(b => b.onclick = () => {
+      const [id, d] = b.dataset.hmv.split(':').map(Number), ids = pinnedOrder().map(p => p.id), i = ids.indexOf(id), j = i + d;
+      if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j], ids[i]]; saveHitsOrder(ids);
+    });
     $('main').querySelectorAll('[data-pvis]').forEach(b => b.onclick = async () => {
       const p = D.products.find(x => x.id === +b.dataset.pvis); if (!p) return;
       try { await api('PUT', '/api/admin/products/' + p.id, { is_active: !p.is_active }); await reload(); toast(p.is_active ? 'Картина скрыта' : 'Картина снова на витрине'); } catch (e) { fail(e); }
@@ -312,7 +333,7 @@
 
   // ---------- редактор товара ----------
   let E = null, pvSel = {}, pvImg = null, pvTilt = false;
-  const BADGES = ['Новинка', 'Акция', 'Скидка'];   // «Хит» ставится сам по заказам
+  const BADGES = ['Акция', 'Скидка'];   // «Хит» ставится сам по заказам, «Новинка» (NEW) — сама по дате добавления
 
   async function editProduct(p) {
     E = p ? JSON.parse(JSON.stringify(p)) : {
@@ -321,7 +342,7 @@
       image_key: null, large_key: null, thumb_key: null, image_w: 0, image_h: 0, large_url: null, crop_x: 0.5, crop_y: 0.5,
     };
     if (!E.hit) E.hit = (E.badges || []).includes('Хит') ? 'pin' : 'auto';   // старая ручная метка → закреплён в хитах
-    E.badges = (E.badges || []).filter(b => b !== 'Хит');
+    E.badges = (E.badges || []).filter(b => b !== 'Хит' && b !== 'Новинка');
     if (E.crop_x == null) E.crop_x = 0.5;
     if (E.crop_y == null) E.crop_y = 0.5;
     if (!p) { // новый товар: сразу отмечаем все значения типа (потом можно снять)
