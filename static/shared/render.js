@@ -200,7 +200,7 @@
     ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
     // диагональный блик: две полосы с чёткими краями — так отражается окно в стекле
     g = ctx.createLinearGradient(x, y, x + w, y + h);
-    [[0, 0], [0.19, 0], [0.195, 0.40], [0.27, 0.2], [0.275, 0], [0.31, 0], [0.313, 0.28], [0.34, 0.14], [0.343, 0], [1, 0]]
+    [[0, 0], [0.19, 0], [0.195, 0.17], [0.27, 0.08], [0.275, 0], [0.31, 0], [0.313, 0.12], [0.34, 0.06], [0.343, 0], [1, 0]]
       .forEach(([t, a]) => g.addColorStop(t, `rgba(255,255,255,${a})`));
     ctx.globalCompositeOperation = 'screen';
     ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
@@ -279,7 +279,8 @@
     ctx.drawImage(st.img, cr.sx * k, cr.sy * k, cr.sw * k, cr.sh * k, X + fw + mat - tuck, Y + fw + mat - tuck, aw + 2 * tuck, ah + 2 * tuck);
 
     // постер — под стеклом: лёгкий отсвет сверху, диагональный блик и тень от рамы на стекле
-    if (opts.base === 'poster' && f && fw > 0) drawGlass(ctx, X + fw, Y + fw, OW - 2 * fw, OH - 2 * fw, fw);
+    // стекло — на всю картину, вместе с краем под багетом: иначе там, где рама на фото чуть тоньше, видна полоска без стекла
+    if (opts.base === 'poster' && f && fw > 0) drawGlass(ctx, X + fw - tuck, Y + fw - tuck, OW - 2 * fw + 2 * tuck, OH - 2 * fw + 2 * tuck, fw);
 
     // рамка
     if (f && fw > 0) {
