@@ -106,8 +106,13 @@ async def webhook_refresh():
     без нажатия «Подключить бота». Ошибка сети запуск не ломает."""
     if PUBLIC_URL and BOT_TOKEN:
         try:
-            await tg.call("setWebhook", url=f"{PUBLIC_URL}/bot/webhook/{WEBHOOK_SECRET}", secret_token=WEBHOOK_SECRET,
-                          allowed_updates=ALLOWED_UPDATES)
+            r1 = await tg.call("setWebhook", url=f"{PUBLIC_URL}/bot/webhook/{WEBHOOK_SECRET}", secret_token=WEBHOOK_SECRET,
+                               allowed_updates=ALLOWED_UPDATES)
+            # кнопка «Витрина» внизу чата — сама, без захода в админку (например после смены бота)
+            r2 = await tg.call("setChatMenuButton",
+                               menu_button={"type": "web_app", "text": "Витрина", "web_app": {"url": f"{PUBLIC_URL}/app/?v={VERSION}"}})
+            me = await tg.call("getMe")
+            print("bot:", (me.get("result") or {}).get("username"), "webhook:", r1.get("ok"), "menu:", r2.get("ok"), flush=True)
         except Exception as e:
             print("webhook refresh failed", e)
 
