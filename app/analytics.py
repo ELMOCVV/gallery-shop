@@ -227,3 +227,33 @@ def report(db: Session, days: int) -> dict:
         "searches": [{"q": k, "n": v, "zero": search_zero.get(k, 0)} for k, v in searches.most_common(40)],
         "sources": [{"name": k, "sessions": v, "orders": src_order.get(k, 0)} for k, v in src_s.most_common(20)],
     }
+
+
+# ---------------- умный порядок каталога ----------------
+_POP = {"at": 0.0, "score": {}}
+
+
+def popularity(db: Session, force: bool = False) -> dict[int, float]:
+    """Интерес к картинам за 30 дней: просмотр 1, корзина 4, заказ 10; свежие действия весят больше
+    (вес вдвое меньше каждую неделю). Пересчитывается раз в сутки."""
+    if not force and _POP["score"] is not None and time.time() - _POP["at"] < 86400 and _POP["at"]:
+        return _POP["score"]
+    now = datetime.utcnow()
+    since = now - timedelta(days=30)
+    w = lambda ts: 0.5 ** (max(0.0, (now - ts).total_seconds()) / (7 * 86400))
+    score: dict[int, float] = defaultdict(float)
+    seen_cart = set()
+    for ts, sid, ev, pid in db.execute(select(AnEvent.ts, AnEvent.sid, AnEvent.ev, AnEvent.pid)
+                                       .where(AnEvent.ts >= since, AnEvent.ev.in_(("view", "cart")), AnEvent.pid.is_not(None))):
+        if ev == "view":
+            score[pid] += 1 * w(ts)
+        elif (sid, pid) not in seen_cart:
+            seen_cart.add((sid, pid)); score[pid] += 4 * w(ts)
+    for o in db.scalars(select(Order).where(Order.created_at >= since)):
+        if o.status in ("cancelled", "draft") or o.is_test:
+            continue
+        for it in (o.items or []):
+            if isinstance(it, dict) and it.get("product_id"):
+                score[int(it["product_id"])] += 10 * w(o.created_at)
+    _POP.update(at=time.time(), score=dict(score))
+    return _POP["score"]

@@ -187,12 +187,16 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   // карточка: картина целиком на светлом фоне в плитке, название и цена под ней
   // метка вида в углу карточки: картина на холсте — ART, постер — POSTER
   const baseOf = p => ((typeOf(p) || {}).base === 'poster' ? 'poster' : 'canvas');
+  // ART/POSTER — только там, где картины и постеры вперемешку; NEW — красным первые дни после добавления
   const kindTag = p => `<span class="kind ${baseOf(p)}">${baseOf(p) === 'poster' ? 'POSTER' : 'ART'}</span>`;
-  const tileInner = (p, extra = '', price = null) => `<div class="pic">${extra}${kindTag(p)}
+  const isNewP = p => (S.data.new || []).includes(p.id);
+  const tags = (p, kind) => (kind || isNewP(p)) ? `<span class="ktags">${kind ? kindTag(p) : ''}${isNewP(p) ? '<span class="kind new">NEW</span>' : ''}</span>` : '';
+  const mixed = list => new Set(list.map(baseOf)).size > 1;
+  const tileInner = (p, extra = '', price = null, kind = false) => `<div class="pic${p.image_h > p.image_w * 1.05 ? ' tall-art' : ''}">${extra}${tags(p, kind)}
       ${badgesOf(p).length ? `<span class="badge">${badgesOf(p).map(esc).join(' · ')}</span>` : ''}${p.thumb_url ? canvasFor(p) : ''}<div class="gl"></div></div>
       <div class="t">${esc(p.title)}</div><div class="p">${price ?? priceLine(p)}</div>`;
-  const card = (p, i = 0, extra = '') => `<button class="card press" data-open="${p.id}" style="--i:${Math.min(i, 12)}">
-    ${tileInner(p, extra)}</button>`;
+  const card = (p, i = 0, extra = '', kind = false) => `<button class="card press" data-open="${p.id}" style="--i:${Math.min(i, 12)}">
+    ${tileInner(p, extra, null, kind)}</button>`;
 
   // ---------- главная ----------
   function renderHome() {
@@ -239,7 +243,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function renderHits() {
     const list = S.data.hits.map(prod).filter(Boolean);
     $('hitsSec').hidden = !list.length;
-    $('hits').innerHTML = list.map((p, i) => `<div class="hit"><div class="n">${i + 1}</div>${card(p, 0, i < 3 ? '<span class="hot">ХИТ</span>' : '')}</div>`).join('');
+    $('hits').innerHTML = list.map((p, i) => `<div class="hit"><div class="n">${i + 1}</div>${card(p, 0)}</div>`).join('');
   }
 
   // категории
@@ -301,7 +305,8 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   }
   // страница «Другое»: все категории квадратиками — то же стекло, без блика
   function otherPage() {
-    const list = tops().filter(c => catProducts(c.id).length);
+    // от фильмов с большим числом картин — к меньшему
+    const list = tops().filter(c => catProducts(c.id).length).sort((a, b) => catProducts(b.id).length - catProducts(a.id).length);
     return `<div class="op-h"><button class="cp-back press" data-cpback aria-label="Назад">${ICON_BACK}</button>
         <h1>Все категории</h1><p>${list.length} ${plural(list.length, 'фильм и сериал', 'фильма и сериала', 'фильмов и сериалов')}</p></div>
       <div class="ogrid">${list.map((c, i) => { const info = catInfo(c.id);
@@ -350,7 +355,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
         ? plural(items.length, 'работа', 'работы', 'работ') : plural(items.length, 'картина', 'картины', 'картин')}</p></div>
       ${info.subs.length ? `<div class="chips"><button class="chip on" data-cpsub="">Все</button>${info.subs.map(s => `<button class="chip" data-cpsub="${s.id}">${esc(s.name)}</button>`).join('')}</div>` : ''}
       ${new Set(items.map(baseOf)).size > 1 ? segHtml('data-cpkind') : ''}
-      <div class="grid" data-cpgrid>${items.map((p, i) => card(p, i + 3)).join('')}</div>`;
+      <div class="grid" data-cpgrid>${items.map((p, i) => card(p, i + 3, '', mixed(items))).join('')}</div>`;
   }
   // категория и «Другое» открываются листом снизу: без 3D-переворота — плавно и на старых iPhone
   function openOther(tile) {
@@ -401,7 +406,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       let items = st.sub ? S.data.products.filter(p => p.category_id === +st.sub) : catProducts(catInfo(flip.catId).id);
       if (st.kind) items = items.filter(p => baseOf(p) === st.kind);
       const g = flip.back.querySelector('[data-cpgrid]');
-      g.innerHTML = items.map((p, i) => card(p, i)).join('') || '<div class="empty" style="grid-column:1/-1">Пока пусто</div>';
+      g.innerHTML = items.map((p, i) => card(p, i, '', mixed(items))).join('') || '<div class="empty" style="grid-column:1/-1">Пока пусто</div>';
       observe(g);
     }
   });
@@ -455,9 +460,9 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     });
     $('empty').hidden = !!list.length;
     if (q.length >= 2) { clearTimeout(renderGrid.t); renderGrid.t = setTimeout(() => { if (renderGrid.last !== q) { renderGrid.last = q; AN.ev('search', { v: q, n: list.length }); } }, 1500); }
-    // «Своя картина» — всегда первая в каталоге (кроме поиска)
-    const cu = !words.length && cuType() ? customCard() : '';
-    $('grid').innerHTML = cu + list.map((p, i) => card(p, i + (cu ? 1 : 0))).join('');
+    // «Своя картина» — всегда первая в каталоге (кроме поиска и вкладки «Постеры»)
+    const cu = !words.length && S.kind !== 'poster' && cuType() ? customCard() : '';
+    $('grid').innerHTML = cu + list.map((p, i) => card(p, i + (cu ? 1 : 0), '', mixed(list))).join('');
     if (cu) $('empty').hidden = true;
     observe($('grid'));
   }

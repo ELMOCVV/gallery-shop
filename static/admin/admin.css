@@ -324,3 +324,31 @@ tr.dragging td { background: #fff8ea; }
 .an-d span:empty { visibility: hidden; } .an-d span:empty::before { content: '.'; }
 .grid2 .panel .an-bar { grid-template-columns: minmax(90px, 50%) 1fr 44px; }
 .pill.test { background: #eee; color: #777; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+/* ---- быстрое добавление товара ---- */
+.panel.quick { display: grid; gap: 12px; }
+.q-row { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 12px; }
+.q-l { font-weight: 700; }
+.q-type { display: inline-flex; background: #f1ece3; border-radius: 10px; padding: 3px; gap: 3px; width: max-content; }
+.q-type button { border: 0; background: transparent; padding: 8px 18px; border-radius: 8px; font-weight: 700; cursor: pointer; color: var(--muted); }
+.q-type button.on { background: var(--acc2); color: #1a1408; }
+.q-name { display: flex; gap: 8px; align-items: stretch; }
+.q-ac { position: relative; flex: 1; } .q-ac input { width: 100%; font-size: 16px; padding: 10px 12px; }
+.q-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.12); z-index: 20; overflow: hidden; }
+.q-list button { display: flex; justify-content: space-between; width: 100%; border: 0; background: #fff; padding: 9px 12px; text-align: left; cursor: pointer; font-size: 15px; }
+.q-list button:hover { background: #f7f2e8; }
+.q-num { display: flex; align-items: center; background: #1d1b18; border-radius: 10px; padding: 0 4px 0 12px; color: var(--acc2); font-weight: 800; font-size: 18px; }
+.q-num input { width: 64px; border: 0; background: transparent; color: #fff; font-size: 18px; font-weight: 800; padding: 8px 6px; outline: none; }
+.q-hint { margin: -4px 0 0 142px; font-size: 13px; color: var(--muted); min-height: 0; } .q-hint:empty { display: none; }
+.q-sizes { display: flex; flex-wrap: wrap; gap: 6px; }
+.chipb { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 7px 14px; cursor: pointer; font-weight: 600; }
+.chipb.on { background: var(--acc2); border-color: var(--acc2); color: #1a1408; } .chipb.ghost { border-style: dashed; color: var(--muted); }
+.q-note { margin: 0; }
+details.adv { margin-top: 4px; } details.adv > summary { cursor: pointer; padding: 10px 4px; font-weight: 700; color: var(--acc); }
+@media (max-width: 760px) { .q-row { grid-template-columns: 1fr; gap: 6px; } .q-hint { margin-left: 0; } }
+.nav-more > summary { list-style: none; cursor: pointer; padding: 9px 12px; color: #9a9184; font-size: 13px; border-top: 1px solid #2c2925; margin-top: 8px; }
+.nav-more > summary::-webkit-details-marker { display: none; }
+.nav-more > summary::after { content: ' ▾'; } .nav-more[open] > summary::after { content: ' ▴'; }
+.star { border: 0; background: none; font-size: 20px; line-height: 1; color: #d9d2c6; cursor: pointer; padding: 2px 4px; vertical-align: middle; }
+.star.on { color: var(--acc2); text-shadow: 0 1px 3px rgba(169,132,63,.4); }
+/* на телефоне меню — одна прокручиваемая строка: частые разделы первыми, «Ещё» не нужно */
+@media (max-width: 760px) { .nav-more { display: contents; } .nav-more > summary { display: none; } }

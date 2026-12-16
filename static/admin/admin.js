@@ -196,6 +196,8 @@
   }
 
   // ---------------- навигация ----------------
+  // на телефоне меню — одна прокручиваемая строка: вынимаем разделы из «Ещё» в общий ряд (частые — первыми)
+  if (matchMedia('(max-width: 760px)').matches) { const m = document.querySelector('.nav-more'); if (m) { m.querySelectorAll('a').forEach(a => $('nav').appendChild(a)); m.remove(); } }
   $('nav').onclick = async e => {
     const a = e.target.closest('a'); if (!a) return;
     if (section === 'categories' && a.dataset.sec !== 'categories' && catDirty()) {
@@ -265,12 +267,12 @@
       <input id="pSearch" placeholder="Поиск по названию" value="${esc(productFilter)}" style="width:240px">
       <button class="btn" id="pAdd">+ Добавить товар</button></div>
       ${q ? '<p class="muted">Во время поиска перетаскивание отключено.</p>' : ''}
-      <table class="t"><thead><tr><th></th><th></th><th>Название</th><th>Категория</th><th>Тип</th><th>Цена от</th><th>Хиты · заказы</th><th>Метки</th><th></th></tr></thead>
+      <table class="t"><thead><tr><th></th><th></th><th>Название</th><th>Категория</th><th>Тип</th><th>Цена от</th><th title="Звёздочка — картина всегда в «Бестселлерах»">Бестселлер</th><th>Метки</th><th></th></tr></thead>
       <tbody ${q ? '' : 'data-sortable="products"'}>
       ${list.map((p, i) => `<tr class="${p.is_active ? '' : 'off'}" data-id="${p.id}">
         <td>${q ? '' : grip(i + 1)}</td>
         <td>${p.thumb_url ? `<img class="th" src="${p.thumb_url}">` : ''}</td>
-        <td><b>${esc(p.title)}</b>${p.is_active ? '' : ' <span class="muted">(скрыт)</span>'}</td>
+        <td><b>${esc(p.title)}</b>${baseOfType(p.type_id) === 'poster' ? ' <span class="muted">(постер)</span>' : ''}${p.is_active ? '' : ' <span class="muted">(скрыт)</span>'}</td>
         <td>${esc(catName(p.category_id))}</td><td>${esc(typeName(p.type_id))}</td>
         <td>${p.min_price ? p.min_price + ' ' + esc(D.settings.currency) : '<span class="muted">нет цен</span>'}</td>
         <td>${hitCell(p)}</td>
@@ -283,12 +285,18 @@
   // хиты: место на витрине и сколько раз картину заказывали (видно только здесь, покупателю — нет)
   function hitCell(p) {
     const n = (D.hit_stats || {})[p.id] || 0, place = (D.hits || []).indexOf(p.id);
-    const mode = p.hit === 'pin' ? '<span class="pill">закреплён</span>' : p.hit === 'hide' ? '<span class="pill">не показывать</span>' : '';
-    return `${place >= 0 ? `<b>№${place + 1}</b> ` : ''}${mode}<span class="muted">${n} зак.</span>`;
+    return `<button class="star ${p.hit === 'pin' ? 'on' : ''}" data-star="${p.id}" title="${p.hit === 'pin' ? 'Всегда в бестселлерах — нажмите, чтобы убрать' : 'Добавить в бестселлеры'}">★</button>
+      ${place >= 0 ? `<span class="muted">№${place + 1}</span>` : ''} <span class="muted">${n} зак.</span>`;
   }
   afterRender.products = () => {
     $('pSearch').oninput = e => { productFilter = e.target.value; const pos = e.target.selectionStart; render(); $('pSearch').focus(); $('pSearch').setSelectionRange(pos, pos); };
     $('pAdd').onclick = () => editProduct(null);
+    $('main').querySelectorAll('[data-star]').forEach(b => b.onclick = async () => {
+      const p = D.products.find(x => x.id === +b.dataset.star); if (!p) return;
+      const hit = p.hit === 'pin' ? 'auto' : 'pin';
+      b.classList.toggle('on', hit === 'pin');
+      try { await api('PUT', '/api/admin/products/' + p.id, { hit }); toast(hit === 'pin' ? 'В бестселлерах' : 'Убрано из бестселлеров'); await reload(); } catch (e) { fail(e); }
+    });
     $('main').querySelectorAll('[data-edit]').forEach(b => b.onclick = () => editProduct(D.products.find(p => p.id === +b.dataset.edit)));
   };
 
@@ -330,6 +338,8 @@
           <p class="muted">Превью — так покупатель увидит товар. Переключайте варианты, чтобы проверить все рамки и размеры.</p>
         </div>
         <div>
+          <div class="panel quick" id="peQuick"></div>
+          <details class="adv"><summary>Ещё настройки <span class="muted">— описание, теги, метки, варианты и цены вручную</span></summary>
           <div class="panel">
             <div class="grid2">
               <label class="f">Название<input id="peTitle" value="${esc(E.title)}" placeholder="Sons of Anarchy №1"></label>
@@ -353,12 +363,15 @@
             <div class="photos" id="pePhotos"></div>
             <label class="btn sec sm" style="margin-top:10px;display:inline-block">+ Добавить фото<input type="file" id="pePhotoFile" accept="image/*" multiple hidden></label>
           </div>
+          </details>
         </div>
       </div>`);
+    quickInit();
 
     $('peCancel').onclick = closeModal;
     $('peSave').onclick = saveProduct;
     $('peType').onchange = e => {
+      if ($('peQuick')) return quickType(+e.target.value);
       E.type_id = +e.target.value;
       const t = D.types.find(x => x.id === E.type_id);
       E.enabled_values = t ? t.options.flatMap(o => o.values.map(v => v.id)) : [];
@@ -387,7 +400,7 @@
       Object.assign(E, r);
       E.large_url = '/media/' + r.large_key;
       pvImg = await Mockup.loadImage(E.large_url);
-      if (!$('peTitle').value) $('peTitle').value = file.name.replace(/\.[^.]+$/, '');
+      quickAutoSize();
       $('peDrop').innerHTML = `✓ ${esc(file.name)} — ${r.image_w}×${r.image_h}px <span class="muted">(нажмите, чтобы заменить)</span>`;
       E.crop_x = 0.5; E.crop_y = 0.5;
       drawPreview();
@@ -420,8 +433,11 @@
       try {
         const v = await api('POST', '/api/admin/values', { option_id: +b.dataset.newsize, name: name.trim(), width_cm: parseFloat(nums[0].replace(',', '.')), height_cm: parseFloat(nums[1].replace(',', '.')), sort: 100 });
         const o = t.options.find(x => x.id === +b.dataset.newsize);
-        o.values.push(v); E.enabled_values.push(v.id);
-        renderEditorParts(); toast('Размер добавлен в общий список');
+        o.values.push(v);
+        const so2 = t.options.find(x => x.kind === 'size');
+        if (so2 && so2.id === o.id && (t.base || 'canvas') !== 'poster') E.enabled_values = E.enabled_values.filter(x => !so2.values.some(sv => sv.id === x));
+        E.enabled_values.push(v.id); E.prices = stdPrices(t.id, E.enabled_values);
+        renderEditorParts(); if ($('peQuick')) quickRender(); toast('Размер добавлен в общий список');
       } catch (err) { fail(err); }
     });
   }
@@ -506,6 +522,140 @@
       E.crop_y = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
       drawPreview();
     };
+  }
+
+  // =====================================================================
+  // БЫСТРОЕ ДОБАВЛЕНИЕ: тип, фильм из справочника, номер — остальное стандартное
+  // =====================================================================
+  const baseOfType = id => ((D.types.find(t => t.id === id) || {}).base || 'canvas');
+  const typeByBase = b => D.types.find(t => (t.base || 'canvas') === b);
+  const QN = { w: '', n: '' };
+  const splitTitle = t => { const m = /^(.*?)\s*№\s*(\d+)\s*$/.exec(t || ''); return m ? [m[1].trim(), m[2]] : [(t || '').trim(), '']; };
+  const workList = () => [...new Set(D.categories.filter(c => !c.parent_id).map(c => c.name))].sort((a, b) => a.localeCompare(b));
+  function nextNum(work, typeId) {
+    const w = work.trim().toLowerCase(); let mx = 0;
+    D.products.forEach(p => { const [pw, pn] = splitTitle(p.title); if (pw.toLowerCase() === w && p.type_id === typeId && p.id !== E.id) mx = Math.max(mx, +pn || 0); });
+    return mx + 1;
+  }
+  // стандартная цена каждого варианта — как у большинства товаров этого типа
+  function stdPrices(typeId, enabled) {
+    const votes = {};
+    D.products.filter(p => p.type_id === typeId).forEach(p => Object.entries(p.prices || {}).forEach(([k, v]) => { (votes[k] = votes[k] || {})[v] = ((votes[k] || {})[v] || 0) + 1; }));
+    const mode = k => { const c = votes[k]; if (!c) return null; return +Object.entries(c).sort((a, b) => b[1] - a[1])[0][0]; };
+    const saved = E.enabled_values; E.enabled_values = enabled; const combos = priceCombos(); E.enabled_values = saved;
+    const out = {};
+    combos.forEach(c => {
+      let v = mode(c.key);
+      if (!v) {   // новый размер без истории — цена как у той же версии на ходовом размере
+        const ids = c.key.split('-'), same = Object.keys(votes).filter(k => k.split('-').length === ids.length && ids.filter(x => k.split('-').includes(x)).length === ids.length - 1);
+        const vals = same.map(mode).filter(Boolean); if (vals.length) v = Math.max(...vals);
+      }
+      if (v) out[c.key] = v;
+    });
+    return out;
+  }
+  const sizeOpt = t => t && t.options.find(o => o.kind === 'size');
+  function stdEnabled(t, sizeIds) {
+    const so = sizeOpt(t);
+    return t.options.flatMap(o => o === so ? sizeIds : o.values.filter(v => !/без рам/i.test(v.name)).map(v => v.id));
+  }
+  // размеры по умолчанию: картина — по ориентации (55×65 вертикальная / 70×50 горизонтальная), постер — все ходовые
+  function stdSizes(t) {
+    const so = sizeOpt(t); if (!so) return [];
+    const used = {}; D.products.filter(p => p.type_id === t.id).forEach(p => so.values.forEach(v => { if ((p.enabled_values || []).includes(v.id)) used[v.id] = (used[v.id] || 0) + 1; }));
+    const pop = so.values.filter(v => used[v.id]);
+    if ((t.base || 'canvas') === 'poster') return (pop.length ? pop : so.values).map(v => v.id);
+    // ориентация размера — по записи «55×65» (первое число — ширина)
+    const vert = v => { const m = (v.name || '').match(/(\d+)\D+(\d+)/); return m ? +m[1] < +m[2] : false; };
+    const tall = E.image_h > E.image_w;
+    const pool = pop.length ? pop.slice().sort((a, b) => (used[b.id] || 0) - (used[a.id] || 0)) : so.values;
+    const pick = pool.find(v => vert(v) === tall) || pool[0];
+    return pick ? [pick.id] : [];
+  }
+  // товар уже стандартный? тогда старые настройки не раскрываем
+  function quickFits() {
+    const t = D.types.find(x => x.id === E.type_id); if (!t) return false;
+    return !E.description || /^Метод нанесения/.test(E.description);
+  }
+  function quickInit() {
+    const [w, n] = splitTitle(E.title); QN.w = w; QN.n = n; QN.orig = w;
+    if (!E.id) { const t = typeByBase('canvas') || D.types[0]; if (t) quickType(t.id, true); }
+    quickRender();
+  }
+  function quickType(typeId, silent) {
+    const t = D.types.find(x => x.id === typeId); if (!t) return;
+    E.type_id = t.id; pvSel = {};
+    const sizes = stdSizes(t);
+    E.enabled_values = stdEnabled(t, sizes);
+    E.prices = stdPrices(t.id, E.enabled_values);
+    if ($('peType')) $('peType').value = t.id;
+    if (QN.w && (!QN.n || !silent)) QN.n = String(nextNum(QN.w, t.id));
+    if (!silent) { quickRender(); renderEditorParts(); }
+  }
+  function quickAutoSize() {
+    const t = D.types.find(x => x.id === E.type_id);
+    if (!t || (t.base || 'canvas') === 'poster' || E.id) return drawPreview();
+    E.enabled_values = stdEnabled(t, stdSizes(t)); E.prices = stdPrices(t.id, E.enabled_values);
+    quickRender(); renderEditorParts();
+  }
+  function quickSync() {
+    const title = QN.w.trim() ? `${QN.w.trim()}${QN.n ? ' №' + QN.n : ''}` : '';
+    $('peTitle').value = title;
+    const exists = workList().some(x => x.toLowerCase() === QN.w.trim().toLowerCase());
+    // новый товар или сменили фильм — категория по названию (найдётся или создастся)
+    if (!E.id || !$('peCat').value || QN.w.trim().toLowerCase() !== (QN.orig || '').toLowerCase()) $('peCat').value = 'auto';
+    const hint = $('qHint');
+    if (hint) hint.innerHTML = !QN.w.trim() ? '' : exists ? `Категория «${esc(QN.w.trim())}» — уже есть` : `<b>Новый фильм</b> — категория «${esc(QN.w.trim())}» создастся сама`;
+    // теги поиска — как у других картин этого фильма, если свои не заданы
+    if (!$('peTags').value.trim()) { const twin = D.products.find(p => splitTitle(p.title)[0].toLowerCase() === QN.w.trim().toLowerCase() && p.tags); if (twin) $('peTags').value = twin.tags; }
+    if (!E.id && !$('peDesc').value) { const twin = D.products.find(p => p.type_id === E.type_id && p.description); if (twin) $('peDesc').value = twin.description; }
+  }
+  function quickRender() {
+    const t = D.types.find(x => x.id === E.type_id), base = baseOfType(E.type_id), so = sizeOpt(t);
+    const en = new Set(E.enabled_values);
+    // только ходовые размеры этого типа (+ выбранные); редкие — через «+ свой размер»
+    const usedS = new Set(D.products.filter(p => p.type_id === E.type_id).flatMap(p => p.enabled_values || []));
+    const sizes = so ? so.values.filter(v => usedS.has(v.id) || en.has(v.id)) : [];
+    const pr = Object.entries(E.prices).map(([k, v]) => v).filter(Boolean);
+    $('peQuick').innerHTML = `
+      <div class="q-row"><span class="q-l">Что это</span><div class="seg q-type">
+        ${[['canvas', 'Картина'], ['poster', 'Постер']].filter(([b]) => typeByBase(b)).map(([b, n]) => `<button class="${base === b ? 'on' : ''}" data-qtype="${typeByBase(b).id}">${n}</button>`).join('')}</div></div>
+      <div class="q-row"><span class="q-l">Фильм / сериал</span>
+        <div class="q-name"><div class="q-ac"><input id="qWork" value="${esc(QN.w)}" placeholder="Начните писать: so…" autocomplete="off"><div class="q-list" id="qList" hidden></div></div>
+          <label class="q-num"><span>№</span><input id="qNum" inputmode="numeric" value="${esc(QN.n)}"></label></div></div>
+      <div class="q-hint" id="qHint"></div>
+      <div class="q-row"><span class="q-l">Размер</span><div class="q-sizes">
+        ${sizes.map(v => `<button class="chipb ${en.has(v.id) ? 'on' : ''}" data-qsize="${v.id}">${esc(v.name)}</button>`).join('')}
+        ${so ? `<button class="chipb ghost" data-newsize="${so.id}">+ свой размер</button>` : ''}</div></div>
+      <p class="muted q-note">${base === 'poster' ? 'Постер: рамка чёрная или белая — покупатель выбирает сам.' : 'Картина: Стандарт и Премиум с рамками — как у всех картин.'}
+        Цены стандартные${pr.length ? ': ' + [...new Set(pr)].sort((a, b) => a - b).map(v => v + ' ' + esc(D.settings.currency)).join(' / ') : ''}. ${base === 'poster' ? '' : 'Размер подставляется сам по картинке: вертикальная или горизонтальная.'}</p>`;
+    $('peQuick').querySelectorAll('[data-qtype]').forEach(b => b.onclick = () => quickType(+b.dataset.qtype));
+    $('peQuick').querySelectorAll('[data-qsize]').forEach(b => b.onclick = () => {
+      const id = +b.dataset.qsize, t2 = D.types.find(x => x.id === E.type_id), sid = sizeOpt(t2).values.map(v => v.id);
+      let cur = E.enabled_values.filter(v => sid.includes(v));
+      cur = base === 'poster' ? (cur.includes(id) ? cur.filter(v => v !== id) : [...cur, id]) : [id];
+      if (!cur.length) return toast('Нужен хотя бы один размер');
+      E.enabled_values = stdEnabled(t2, cur); E.prices = stdPrices(t2.id, E.enabled_values); pvSel = {};
+      quickRender(); renderEditorParts();
+    });
+    const qn = $('peQuick').querySelector('[data-newsize]');
+    if (qn) qn.onclick = () => { const btn = $('peOpts').querySelector(`[data-newsize="${qn.dataset.newsize}"]`); btn && btn.click(); };
+    const inp = $('qWork'), list = $('qList');
+    const show = () => {
+      const q = inp.value.trim().toLowerCase();
+      const m = q ? workList().filter(w => w.toLowerCase().includes(q)).sort((a, b) => (a.toLowerCase().startsWith(q) ? 0 : 1) - (b.toLowerCase().startsWith(q) ? 0 : 1)).slice(0, 8) : [];
+      list.innerHTML = m.map(w => `<button data-qw="${esc(w)}">${esc(w)} <span class="muted">№${nextNum(w, E.type_id)}</span></button>`).join('');
+      list.hidden = !m.length || m.some(w => w.toLowerCase() === q);
+    };
+    inp.oninput = () => { QN.w = inp.value; const ex = workList().find(w => w.toLowerCase() === QN.w.trim().toLowerCase());
+      QN.n = QN.w.trim() ? String(nextNum(ex || QN.w, E.type_id)) : ''; $('qNum').value = QN.n; quickSync(); show(); };
+    inp.onfocus = show;
+    inp.onblur = () => setTimeout(() => { list.hidden = true; }, 150);
+    list.onmousedown = e => e.preventDefault();
+    list.onclick = e => { const b = e.target.closest('[data-qw]'); if (!b) return;
+      QN.w = b.dataset.qw; inp.value = QN.w; QN.n = String(nextNum(QN.w, E.type_id)); $('qNum').value = QN.n; list.hidden = true; quickSync(); $('qNum').focus(); $('qNum').select(); };
+    $('qNum').oninput = e => { QN.n = e.target.value.replace(/\D/g, ''); e.target.value = QN.n; quickSync(); };
+    quickSync();
   }
 
   async function saveProduct() {
@@ -847,11 +997,11 @@
   // =====================================================================
   // АКЦИИ
   // =====================================================================
-  SECTIONS.promos = () => `<div class="head"><h2>Акции и баннеры</h2></div>
+  SECTIONS.promos = () => `<div class="head"><h2>Акции и баннеры</h2><button class="btn" data-promonew>+ Новая акция</button></div>
     <p class="muted" style="margin-top:-8px">«Акция 1+1=3» — большая карточка на главной: покупатель выбирает две картины, третью получает в подарок (картина в версии Стандарт, до 1 500 грн). Картины на плашке можно выбрать.
       Работает одна такая акция; дата конца показывается как «Ещё N дней». «Баннер» — простая полоска с текстом под ней.</p>
     <div data-sortable="promos">${D.promos.map((p, i) => promoCard(p, i)).join('')}</div>
-    ${promoCard({ id: null, kind: 'banner', title: '', text: '', image_key: '', link_type: 'none', link_value: '', starts_at: '', ends_at: '', is_active: true })}`;
+    <div id="promoNew" hidden>${promoCard({ id: null, kind: 'banner', title: '', text: '', image_key: '', link_type: 'none', link_value: '', starts_at: '', ends_at: '', is_active: true })}</div>`;
   function promoCard(p, i) {
     const isNew = !p.id;
     const linkInput = p.link_type === 'category' ? `<select data-f="link_value">${catOptions(p.link_value, false)}</select>`
@@ -1074,6 +1224,7 @@
     </div>`;
   };
   $('main').addEventListener('click', e => {
+    if (e.target.closest('[data-promonew]')) { const n = $('promoNew'); n.hidden = false; n.scrollIntoView({ behavior: 'smooth', block: 'start' }); const f = n.querySelector('[data-f=title]'); f && f.focus(); }
     const d = e.target.closest('[data-andays]');
     if (d) { anDays = +d.dataset.andays; AN = null; render(); }
     if (e.target.closest('[data-anreload]')) { AN = null; render(); }
@@ -1166,7 +1317,9 @@
         <label class="f">Валюта<input data-f="currency" value="${esc(s.currency)}"></label>
         <label class="f">Сколько картин в «Бестселлерах»<input type="number" min="0" max="20" data-f="hits_count" value="${esc(s.hits_count ?? 6)}"></label>
         <label class="f">Бестселлеры считать по заказам за, дней<input type="number" min="1" max="365" data-f="hits_days" value="${esc(s.hits_days ?? 30)}"></label>
-        <label class="f">Картина — «новинка» первые, дней<input type="number" min="1" max="365" data-f="new_days" value="${esc(s.new_days ?? 30)}"></label>
+        <label class="f">Метка NEW и место вверху каталога, дней<input type="number" min="1" max="60" data-f="new_days" value="${esc(s.new_days ?? 3)}"></label>
+        <label class="check" style="align-self:end"><input type="checkbox" data-f="auto_sort" ${s.auto_sort !== false ? 'checked' : ''}>Умный порядок каталога
+          <span class="muted">— раз в сутки картины раскладываются по интересу покупателей (просмотры, корзина, заказы); новинки всегда сверху. Выключите, чтобы порядок был как в списке товаров.</span></label>
       </div>
       <label class="f" style="margin-top:10px">Текст «О нас»<textarea data-f="about">${esc(s.about)}</textarea></label>
       <label class="f" style="margin-top:10px">Свои — не считать (юзернеймы или Telegram-id, через пробел или с новой строки)

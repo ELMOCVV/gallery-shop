@@ -900,3 +900,9 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
   background-size: 220% 100%; animation: ldpulse 1.4s ease-in-out infinite; }
 @keyframes ldpulse { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 .tile .ti, .otile .ti { opacity: 0; transition: opacity .5s ease; } .tile .ti.ld, .otile .ti.ld { opacity: 1; }
+/* метки в углу карточки: ART/POSTER (только где вперемешку) и красная NEW */
+.card .pic .ktags { position: absolute; left: 10px; top: 10px; z-index: 2; display: flex; gap: 5px; }
+.card .pic .ktags .kind { position: static; }
+.card .pic .kind.new { color: #fff; background: #d6312b; box-shadow: 0 2px 8px rgba(214,49,43,.35); letter-spacing: .1em; }
+/* вертикальные картины в карточке чуть меньше — не упираются в края */
+.card .pic.tall-art canvas { top: 7%; height: 86%; }

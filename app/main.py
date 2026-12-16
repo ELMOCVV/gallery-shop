@@ -73,7 +73,15 @@ def startup():
     with SessionLocal() as db:
         home_categories(db)
     with SessionLocal() as db:
+        if not db.get(Setting, "migr_new3"):
+            st = db.get(Setting, "new_days")
+            if st and int(st.value or 0) == 30:
+                st.value = 3
+            db.add(Setting(key="migr_new3", value=True)); db.commit()
+    with SessionLocal() as db:
         poster_white_frame(db)
+    with SessionLocal() as db:
+        poster_frames_v2(db)
 
 
 @app.on_event("startup")
@@ -307,6 +315,30 @@ def poster_white_frame(db: Session):
     db.commit()
 
 
+def poster_frames_v2(db: Session):
+    """Один раз: белая рамка постера — настоящее фото белой рамки от хозяина (вместо перекрашенной чёрной);
+    у постеров снова выбор «Чёрная / Белая», по умолчанию чёрная."""
+    if db.get(Setting, "migr_poster_frames_v2"):
+        return
+    poster_ids = [t.id for t in db.scalars(select(ProductType)) if (t.base or "") == "poster"]
+    fopt = db.scalars(select(Option).where(Option.type_id.in_(poster_ids), Option.kind == "frame")).first() if poster_ids else None
+    vals = db.scalars(select(OptionValue).where(OptionValue.option_id == fopt.id).order_by(OptionValue.sort, OptionValue.id)).all() if fopt else []
+    black_v = next((v for v in vals if "чёрн" in v.name.lower()), None)
+    white_v = next((v for v in vals if "бел" in v.name.lower()), None)
+    if black_v and white_v:
+        white = db.get(Frame, white_v.frame_id) if white_v.frame_id else None
+        src = BASE_DIR / "app" / "assets" / "frame_white_poster.webp"
+        if white and src.exists():
+            white.texture_key = storage.put(f"frames/{os.urandom(8).hex()}.webp", src.read_bytes())
+            white.kind = "photo"; white.slice_px = 37
+        black_v.sort, white_v.sort = 0, 1
+        for p in db.scalars(select(Product).where(Product.type_id.in_(poster_ids))):
+            ev = [v for v in (p.enabled_values or []) if v not in (black_v.id, white_v.id)]
+            p.enabled_values = ev + [black_v.id, white_v.id]
+    db.add(Setting(key="migr_poster_frames_v2", value=True))
+    db.commit()
+
+
 def number_frames(db: Session):
     """Один раз: рамкам — номера по порядку (1, 2, 3…), в заказе пишется «Рамка 3»."""
     if db.get(Setting, "migr_frame_numbers"):
@@ -517,6 +549,12 @@ def catalog(db: Session = Depends(get_db)):
     full = get_settings(db)
     settings = {k: v for k, v in full.items() if k in DEFAULT_SETTINGS or k in ("avatar_url", "custom")}
     settings["manager"] = manager_username(full)
+    if full.get("auto_sort", True):
+        # умный порядок: новинки сверху (свежие первыми), дальше — что людям интереснее (пересчёт раз в сутки);
+        # при равенстве — ручной порядок из админки
+        fresh = {pid: i for i, pid in enumerate(new_ids(full, products))}
+        pop = analytics.popularity(db)
+        products = sorted(products, key=lambda p: (0, fresh[p.id]) if p.id in fresh else (1, -round(pop.get(p.id, 0.0), 3), p.sort, -p.id))
     pub = []
     for p in products:
         d = product_dict(p, tmap)
