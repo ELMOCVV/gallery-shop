@@ -283,6 +283,8 @@ body { padding-bottom: calc(96px + var(--safe-b)); }
 .glint { position: absolute; inset: 8%; pointer-events: none; mix-blend-mode: screen; opacity: 0;
   background: linear-gradient(115deg, transparent 35%, rgba(255,240,200,.5) 48%, transparent 60%) 0 0/300% 100% no-repeat; }
 .gift-ov.lit .glint { animation: glint 2.2s ease-in-out 2.4s forwards; }
+/* блик по упаковке — только по самой коробке (маска по фото), а не прямоугольником */
+.gift-ov:not(.reveal) .glint { inset: 2%; -webkit-mask: url(gift.webp) center / contain no-repeat; mask: url(gift.webp) center / contain no-repeat; }
 .gift-ov.reveal .glint { animation: glint2 2.2s ease-in-out .8s forwards; }
 @keyframes glint { 0% { opacity: 1; background-position: 110% 0; } 100% { opacity: 1; background-position: -20% 0; } }
 @keyframes glint2 { 0% { opacity: 1; background-position: 110% 0; } 100% { opacity: 1; background-position: -20% 0; } }

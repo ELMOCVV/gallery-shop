@@ -1132,101 +1132,20 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     setTimeout(closePick, 500);
   }
 
-  // подарок: в темноте загорается прожектор, проявляется упакованная картина
-  // подарок по акции — Стандарт, без рамки: под прожектором картина в крафт-бумаге с атласным бантом.
-  // Упаковка рисуется в пропорциях выбранной картины — горизонтальная так и остаётся горизонтальной.
-  // упакованная картина: крафт-бумага, атласная лента крест-накрест и бант
-  function drawPackage(cv, aspect, opts = {}) {
+  // подарок: в темноте загорается прожектор, проявляется упакованная картина.
+  // Упаковка — фото коробки с золотым бантом (gift.webp, фон прозрачный), вписывается в сцену без обрезки
+  let giftImg = null;
+  const giftPic = () => giftImg || (giftImg = new Promise(res => { const i = new Image(); i.decoding = 'async'; i.onload = () => res(i); i.onerror = () => res(null); i.src = 'gift.webp'; }));
+  async function drawPackage(cv, aspect, opts = {}) {
+    const img = await giftPic(); if (!img) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const cw = cv.clientWidth, ch = cv.clientHeight;
     cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
     const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, cw, ch);
-    const fit = opts.fit || .92;
-    let W = cw * fit, H = W / aspect; if (H > ch * fit) { H = ch * fit; W = H * aspect; }
-    const X = (cw - W) / 2, Y = (ch - H) / 2, R = Math.min(W, H) * .02;
-    // псевдослучайность с зерном — рисунок одинаковый при каждой отрисовке
-    let sd = 7; const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
-    const rr = (x0, y0, w, h, r) => { x.beginPath(); x.moveTo(x0 + r, y0); x.arcTo(x0 + w, y0, x0 + w, y0 + h, r); x.arcTo(x0 + w, y0 + h, x0, y0 + h, r); x.arcTo(x0, y0 + h, x0, y0, r); x.arcTo(x0, y0, x0 + w, y0, r); x.closePath(); };
-    // тень
-    x.save(); x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = W * .09; x.shadowOffsetY = W * .04;
-    rr(X, Y, W, H, R); x.fillStyle = '#9c7650'; x.fill(); x.restore();
-    // бумага
-    x.save(); rr(X, Y, W, H, R); x.clip();
-    const g = x.createLinearGradient(X, Y, X + W, Y + H); g.addColorStop(0, '#c9a37a'); g.addColorStop(.55, '#b38c62'); g.addColorStop(1, '#9a7550');
-    x.fillStyle = g; x.fillRect(X, Y, W, H);
-    // волокна
-    for (let i = 0; i < W * H / 55; i++) {
-      const px = X + rnd() * W, py = Y + rnd() * H, l = 2 + rnd() * 7, a = rnd() * Math.PI;
-      x.strokeStyle = rnd() < .5 ? `rgba(255,236,205,${.05 + rnd() * .08})` : `rgba(70,45,20,${.04 + rnd() * .08})`;
-      x.lineWidth = .5 + rnd() * .5; x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
-    }
-    // мягкие заломы бумаги
-    for (let i = 0; i < 5; i++) {
-      const sx = X + rnd() * W, sy = Y + rnd() * H, ex = sx + (rnd() - .5) * W * .7, ey = sy + (rnd() - .5) * H * .7;
-      x.strokeStyle = 'rgba(255,240,215,.10)'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(sx, sy); x.lineTo(ex, ey); x.stroke();
-      x.strokeStyle = 'rgba(60,38,15,.10)'; x.lineWidth = 1; x.beginPath(); x.moveTo(sx + 1.2, sy + 1.2); x.lineTo(ex + 1.2, ey + 1.2); x.stroke();
-    }
-    // загнутые края: светлый верх-лево, тёмный низ-право
-    const e = Math.min(W, H) * .035;
-    let eg = x.createLinearGradient(X, 0, X + e, 0); eg.addColorStop(0, 'rgba(255,240,215,.22)'); eg.addColorStop(1, 'rgba(255,240,215,0)'); x.fillStyle = eg; x.fillRect(X, Y, e, H);
-    eg = x.createLinearGradient(0, Y, 0, Y + e); eg.addColorStop(0, 'rgba(255,240,215,.25)'); eg.addColorStop(1, 'rgba(255,240,215,0)'); x.fillStyle = eg; x.fillRect(X, Y, W, e);
-    eg = x.createLinearGradient(X + W, 0, X + W - e, 0); eg.addColorStop(0, 'rgba(40,24,8,.28)'); eg.addColorStop(1, 'rgba(40,24,8,0)'); x.fillStyle = eg; x.fillRect(X + W - e, Y, e, H);
-    eg = x.createLinearGradient(0, Y + H, 0, Y + H - e); eg.addColorStop(0, 'rgba(40,24,8,.3)'); eg.addColorStop(1, 'rgba(40,24,8,0)'); x.fillStyle = eg; x.fillRect(X, Y + H - e, W, e);
-    // ленты
-    const rw = Math.min(W, H) * .085, cx = X + W * .5, cy = Y + H * .5;
-    const satin = (horiz) => {
-      const gr = horiz ? x.createLinearGradient(0, cy - rw / 2, 0, cy + rw / 2) : x.createLinearGradient(cx - rw / 2, 0, cx + rw / 2, 0);
-      gr.addColorStop(0, '#4f0f18'); gr.addColorStop(.28, '#8e2433'); gr.addColorStop(.5, '#b8404f'); gr.addColorStop(.72, '#8e2433'); gr.addColorStop(1, '#4f0f18');
-      return gr;
-    };
-    x.save(); x.shadowColor = 'rgba(30,10,5,.35)'; x.shadowBlur = rw * .5; x.shadowOffsetY = rw * .12;
-    x.fillStyle = satin(false); x.fillRect(cx - rw / 2, Y - 2, rw, H + 4);
-    x.fillStyle = satin(true); x.fillRect(X - 2, cy - rw / 2, W + 4, rw);
-    x.restore();
-    // свет прожектора сверху
-    const lg = x.createRadialGradient(X + W / 2, Y - H * .1, 0, X + W / 2, Y - H * .1, Math.max(W, H) * 1.1);
-    [[0, .22], [.35, .1], [.7, .02], [1, 0]].forEach(([o, a]) => lg.addColorStop(o, `rgba(255,240,210,${a})`));
-    x.fillStyle = lg; x.fillRect(X, Y, W, H);
-    const vg = x.createLinearGradient(0, Y, 0, Y + H); vg.addColorStop(0, 'rgba(20,10,0,0)'); vg.addColorStop(1, 'rgba(20,10,0,.28)');
-    x.fillStyle = vg; x.fillRect(X, Y, W, H);
-    x.restore();
-    // бант
-    const s = Math.min(W, H) * .27;   // размер банта
-    const loop = (dir) => {
-      x.save(); x.translate(cx, cy); x.scale(dir, 1);
-      x.beginPath(); x.moveTo(0, 0);
-      x.bezierCurveTo(s * .3, -s * .85, s * 1.45, -s * .8, s * 1.18, -s * .02);
-      x.bezierCurveTo(s * 1.02, s * .36, s * .5, s * .26, 0, 0); x.closePath();
-      const lgr = x.createLinearGradient(0, -s * .8, s * 1.2, s * .3);
-      lgr.addColorStop(0, '#c4505e'); lgr.addColorStop(.45, '#962839'); lgr.addColorStop(1, '#5a121c');
-      x.shadowColor = 'rgba(30,8,4,.45)'; x.shadowBlur = s * .25; x.shadowOffsetY = s * .08;
-      x.fillStyle = lgr; x.fill(); x.shadowColor = 'transparent';
-      // внутренняя складка петли
-      x.beginPath(); x.moveTo(s * .12, -s * .04);
-      x.bezierCurveTo(s * .4, -s * .55, s * .95, -s * .5, s * .9, -s * .08);
-      x.bezierCurveTo(s * .75, s * .12, s * .4, s * .1, s * .12, -s * .04); x.closePath();
-      x.fillStyle = 'rgba(40,5,10,.35)'; x.fill();
-      x.restore();
-    };
-    const tail = (dir) => {
-      x.save(); x.translate(cx, cy); x.scale(dir, 1);
-      x.beginPath(); x.moveTo(-s * .08, s * .05);
-      x.bezierCurveTo(s * .25, s * .5, s * .2, s * .95, s * .62, s * 1.32);
-      x.lineTo(s * .45, s * 1.22); x.lineTo(s * .38, s * 1.42);   // вырез «ласточкин хвост»
-      x.bezierCurveTo(s * .02, s * 1.0, s * .05, s * .55, -s * .2, s * .12); x.closePath();
-      const tg = x.createLinearGradient(0, 0, s * .5, s * 1.1); tg.addColorStop(0, '#7e1e2c'); tg.addColorStop(.5, '#a8364a'); tg.addColorStop(1, '#5e131d');
-      x.shadowColor = 'rgba(30,8,4,.4)'; x.shadowBlur = s * .2; x.shadowOffsetY = s * .06;
-      x.fillStyle = tg; x.fill(); x.restore();
-    };
-    tail(-1); tail(1); loop(-1); loop(1);
-    // узел
-    x.save(); x.shadowColor = 'rgba(30,8,4,.5)'; x.shadowBlur = s * .2; x.shadowOffsetY = s * .05;
-    rr(cx - s * .2, cy - s * .2, s * .4, s * .36, s * .12);
-    const kg = x.createLinearGradient(cx - s * .2, cy - s * .2, cx + s * .2, cy + s * .2); kg.addColorStop(0, '#c04a59'); kg.addColorStop(.5, '#9a2a3b'); kg.addColorStop(1, '#5e131d');
-    x.fillStyle = kg; x.fill(); x.restore();
-    x.beginPath(); x.moveTo(cx - s * .1, cy - s * .12); x.quadraticCurveTo(cx, cy - s * .17, cx + s * .1, cy - s * .12);
-    x.strokeStyle = 'rgba(255,205,210,.45)'; x.lineWidth = s * .04; x.lineCap = 'round'; x.stroke();
-    return { X, Y, W, H };
+    x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+    const fit = opts.fit || .96, ia = img.width / img.height;
+    let W = cw * fit, H = W / ia; if (H > ch * fit) { H = ch * fit; W = H * ia; }
+    x.drawImage(img, (cw - W) / 2, (ch - H) / 2, W, H);
   }
   let dustRun = 0;
   function dust() {
@@ -1305,7 +1224,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if ($('gift').dataset.mode === 'reveal') return closeGift(() => showTab('cart'));
     pk.step = 2; $('pick').scrollTop = 0; renderPick(); closeGift();
   };
-  document.addEventListener('click', e => { if (e.target.closest('#dealCard, [data-act="pick"]')) openPick(); });
+  document.addEventListener('click', e => { if (e.target.closest('#dealCard, [data-act="pick"]')) { giftPic(); openPick(); } });
 
   // ---------- мой заказ ----------
   // две самые дорогие картины в заказе — с ними подарок может быть дороже всего
