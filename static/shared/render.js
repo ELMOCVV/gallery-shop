@@ -142,9 +142,19 @@
     return img.width >= img.height ? [L, S] : [S, L];
   }
 
-  /** Настоящая рамка с фото: 9 кусков. Углы как есть, стороны НЕ растягиваются, а повторяются в натуральном масштабе,
-   *  как настоящий багет: от каждого угла к середине, соседние куски зеркально — стык незаметен, орнамент не плывёт */
+  /** Настоящая рамка с фото: 9 кусков. Углы как есть, стороны подгоняются по длине.
+   *  Макап рамки повёрнут под ориентацию картины (вертикальный макап на горизонтальной картине — на 90°),
+   *  поэтому стороны почти не растягиваются и орнамент остаётся как на фото */
+  const ROT = new WeakMap();
+  function rotated(img) {
+    if (ROT.has(img)) return ROT.get(img);
+    const c = document.createElement('canvas'); c.width = img.height; c.height = img.width;
+    const x = c.getContext('2d'); x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(img, 0, 0);
+    c.src = (img.src || img.width + 'x' + img.height) + '#rot';   // свой ключ для кэша уменьшенных копий
+    ROT.set(img, c); return c;
+  }
   function drawPhotoFrame(ctx, OW, OH, fw, tex0, s0) {
+    if ((OW > OH) !== (tex0.width > tex0.height) && Math.abs(OW - OH) > 1) tex0 = rotated(tex0);
     s0 = s0 || Math.round(Math.min(tex0.width, tex0.height) * 0.05);
     const st = stepDown(tex0, fw / s0), tex = st.img;
     const W = tex.width, H = tex.height;
@@ -154,39 +164,10 @@
     d(W - s, 0, s, s, OW - fw, 0, fw, fw);
     d(0, H - s, s, s, 0, OH - fw, fw, fw);
     d(W - s, H - s, s, s, OW - fw, OH - fw, fw, fw);
-    const k = fw / s;
-    // одна сторона: src — кусок текстуры вдоль стороны, dst — куда; horiz — горизонтальная
-    const side = (sx, sy, sw, sh, dx, dy, len, horiz) => {
-      const seg = (horiz ? sw : sh) * k, half = len / 2;
-      const piece = (from, w, srcFromStart, flip) => {   // from — смещение от начала стороны, w — длина куска на экране
-        const sl = w / k, a = srcFromStart ? 0 : (horiz ? sw : sh) - sl;
-        ctx.save();
-        if (horiz) {
-          ctx.translate(dx + from + (flip ? w : 0), dy); if (flip) ctx.scale(-1, 1);
-          ctx.drawImage(tex, sx + a, sy, sl, sh, 0, 0, w + 0.6, fw);
-        } else {
-          ctx.translate(dx, dy + from + (flip ? w : 0)); if (flip) ctx.scale(1, -1);
-          ctx.drawImage(tex, sx, sy + a, sw, sl, 0, 0, fw, w + 0.6);
-        }
-        ctx.restore();
-      };
-      // от начала к середине
-      for (let pos = 0, i = 0; pos < half - 0.01; i++) {
-        const w = Math.min(seg, half - pos);
-        i % 2 ? piece(pos, w, false, true) : piece(pos, w, true, false);
-        pos += w;
-      }
-      // от конца к середине
-      for (let used = 0, j = 0; used < len - half - 0.01; j++) {
-        const w = Math.min(seg, len - half - used), at = len - used - w;
-        j % 2 ? piece(at, w, true, true) : piece(at, w, false, false);
-        used += w;
-      }
-    };
-    side(s, 0, W - 2 * s, s, fw, 0, OW - 2 * fw, true);
-    side(s, H - s, W - 2 * s, s, fw, OH - fw, OW - 2 * fw, true);
-    side(0, s, s, H - 2 * s, 0, fw, OH - 2 * fw, false);
-    side(W - s, s, s, H - 2 * s, OW - fw, fw, OH - 2 * fw, false);
+    d(s, 0, W - 2 * s, s, fw, 0, OW - 2 * fw, fw);
+    d(s, H - s, W - 2 * s, s, fw, OH - fw, OW - 2 * fw, fw);
+    d(0, s, s, H - 2 * s, 0, fw, fw, OH - 2 * fw);
+    d(W - s, s, s, H - 2 * s, OW - fw, fw, fw, OH - 2 * fw);
   }
 
   /** Рамка-заглушка (цвет или полоса-текстура), пока нет фото настоящей */

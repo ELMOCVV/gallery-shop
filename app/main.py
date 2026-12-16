@@ -83,7 +83,15 @@ def startup():
     with SessionLocal() as db:
         poster_frames_v2(db)
     with SessionLocal() as db:
-        add_photo_frame(db, "migr_frame_silver", "frame_silver.webp", "Рамка 5826-308", slice_px=119, width_cm=5.5, color="#cfccc4")
+        # рамки-макапы хозяина (16.12): толщина как у золотой — при переключении картина не прыгает
+        for key, asset, name, sl, col in [
+            ("migr_frame_silver", "frame_silver.webp", "Рамка 5826-308", 164, "#cfccc4"),
+            ("migr_frame_101_434", "frame_101-434.webp", "Рамка 101-434", 128, "#8a6a45"),
+            ("migr_frame_3220_5135", "frame_3220-5135.webp", "Рамка 3220-5135", 123, "#e6e6e3"),
+            ("migr_frame_4333_077_1", "frame_4333-077-1.webp", "Рамка 4333-077-1", 136, "#7d7b74"),
+            ("migr_frame_4614_287", "frame_4614-287.webp", "Рамка 4614-287", 162, "#4a3524"),
+        ]:
+            add_photo_frame(db, key, asset, name, slice_px=sl, width_cm=5.5, color=col)
 
 
 @app.on_event("startup")
