@@ -1007,10 +1007,11 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       await draw(); renderParams(); updatePrice(); renderOpts(); fade();
       return;
     }
-    await refresh();
-    // воронка: выбрали Премиум — сразу выбор рамки
+    // воронка: выбрали Премиум — сразу выбор рамки. Решаем ДО отрисовки: пока грузится картина,
+    // человек мог нажать «Готово», и тогда переход на рамку терялся
     const need = visOpts().find(x => !before.has(x.option.id) && kindOf(x.option) === 'frame' && S.sel[x.option.id] == null);
-    if (need) { C.open = need.option.id; renderOpts(); focusView('frame'); }
+    if (need) { if (C.open == null) openOpt(need.option); else { C.open = need.option.id; renderOpts(); } }
+    await refresh();
   };
   // убрать значения скрытых опций (например, рамку после переключения на Стандарт)
   function cleanSel(t, sel) {
