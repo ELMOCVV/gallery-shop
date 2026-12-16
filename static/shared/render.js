@@ -64,7 +64,10 @@
     initial(type, product) {
       const all = Shop.combos(type, product);
       all.sort((a, b) => a.price - b.price);
-      return all[0] || null;
+      // в админке можно выбрать, что показывать на превью (например белую рамку у постера) — берём самый дешёвый такой вариант
+      const pref = product.pref_values || [];
+      const want = pref.length && all.find(c => pref.every(v => Object.values(c.sel).includes(v)));
+      return want || all[0] || null;
     },
 
     /** Значение доступно, если есть хоть одна продаваемая комбинация с ним */

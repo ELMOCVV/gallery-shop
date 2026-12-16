@@ -278,7 +278,7 @@
     return `<tr class="${p.is_active ? '' : 'off'}" data-id="${p.id}">
         <td>${q || i < 0 ? '' : grip(i + 1)}</td>
         <td>${p.thumb_url ? `<img class="th" src="${p.thumb_url}">` : ''}</td>
-        <td><b>${esc(p.title)}</b>${baseOfType(p.type_id) === 'poster' ? ' <span class="muted">(постер)</span>' : ''}${p.is_active ? '' : ' <span class="pill off">скрыта</span>'}</td>
+        <td><b>${esc(p.title)}</b>${baseOfType(p.type_id) === 'poster' ? ' <span class="muted">(постер)</span>' : ''}${p.is_active ? '' : ' <span class="pill off">скрыта</span>'}${prevFrameSel(p)}</td>
         <td>${esc(catName(p.category_id))}</td><td>${esc(typeName(p.type_id))}</td>
         <td>${p.min_price ? p.min_price + ' ' + esc(D.settings.currency) : '<span class="muted">нет цен</span>'}</td>
         <td>${hitCell(p)}</td>
@@ -288,6 +288,15 @@
           <button class="btn danger" data-del="products:${p.id}" data-confirm="Удалить товар «${esc(p.title)}»?">Удалить</button></td></tr>`;
   }
   const typeName = id => (D.types.find(t => t.id === id) || {}).name || '—';
+  // постер: какую рамку показывать на превью (чёрная / белая) — выбирается прямо в списке
+  function prevFrameSel(p) {
+    if (baseOfType(p.type_id) !== 'poster') return '';
+    const t = D.types.find(t => t.id === p.type_id), o = t && t.options.find(o => o.kind === 'frame');
+    const vals = o ? o.values.filter(v => (p.enabled_values || []).includes(v.id)) : [];
+    if (vals.length < 2) return '';
+    const cur = vals.find(v => (p.pref_values || []).includes(v.id)) || vals[0];
+    return `<div class="pfr">Рамка на превью <select data-pframe="${p.id}">${vals.map(v => `<option value="${v.id}" ${v.id === cur.id ? 'selected' : ''}>${esc((n => n.charAt(0).toUpperCase() + n.slice(1))(v.name.replace(/^рамка\s+/i, '')))}</option>`).join('')}</select></div>`;
+  }
   // бестселлеры со звёздочкой — в каком порядке стоят на витрине (перетащить или стрелками)
   function pinnedOrder() {
     const pins = D.products.filter(p => p.hit === 'pin' && p.is_active), ord = D.settings.hits_order || [];
@@ -330,6 +339,10 @@
     $('pSearch').oninput = e => { productFilter = e.target.value; const pos = e.target.selectionStart; render(); $('pSearch').focus(); $('pSearch').setSelectionRange(pos, pos); };
     $('pAdd').onclick = () => editProduct(null);
     bindHits();
+    $('main').querySelectorAll('[data-pframe]').forEach(sel => sel.onchange = async () => {
+      const p = D.products.find(x => x.id === +sel.dataset.pframe); if (!p) return;
+      try { await api('PUT', '/api/admin/products/' + p.id, { pref_values: [+sel.value] }); p.pref_values = [+sel.value]; toast('На превью — ' + sel.selectedOptions[0].text.toLowerCase() + ' рамка'); } catch (e) { fail(e); }
+    });
     $('main').querySelectorAll('[data-pvis]').forEach(b => b.onclick = async () => {
       const p = D.products.find(x => x.id === +b.dataset.pvis); if (!p) return;
       try { await api('PUT', '/api/admin/products/' + p.id, { is_active: !p.is_active }); await reload(); toast(p.is_active ? 'Картина скрыта' : 'Картина снова на витрине'); } catch (e) { fail(e); }

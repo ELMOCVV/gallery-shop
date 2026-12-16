@@ -378,3 +378,5 @@ details.adv { margin-top: 4px; } details.adv > summary { cursor: pointer; paddin
 .hb .btn.sm { padding: 3px 7px; }
 .hb-n { min-width: 18px; text-align: center; color: var(--acc, #a8843f); }
 .hb-save { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.pfr { margin-top: 5px; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.pfr select { padding: 3px 6px; font-size: 12px; width: auto; }

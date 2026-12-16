@@ -500,7 +500,7 @@ def migrate():
     """Добавляет новые колонки в уже существующую базу (create_all этого не делает)."""
     from sqlalchemy import inspect, text
     new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5", "hit": "VARCHAR(10) DEFAULT 'auto'",
-                             "tags": "TEXT DEFAULT ''"},
+                             "tags": "TEXT DEFAULT ''", "pref_values": "JSON"},
                 "admins": {"token_version": "INTEGER DEFAULT 0"},
                 "frames": {"slice_px": "INTEGER", "number": "INTEGER", "code": "VARCHAR(40) DEFAULT ''",
                            "is_active": "BOOLEAN DEFAULT TRUE"},
