@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import images, promocodes, storage, tg
+from . import analytics, images, promocodes, storage, tg
 from .auth import (clear_session_cookie, client_ip, current_admin, find_admin, rate_limit,
                    set_session_cookie)
 from .config import BASE_DIR, BOT_TOKEN, DEV_LOGIN, MANAGER_USERNAME, PUBLIC_URL
@@ -27,6 +27,17 @@ STATIC = BASE_DIR / "static"
 WEBHOOK_SECRET = hashlib.sha256(("wh" + BOT_TOKEN).encode()).hexdigest()[:32]
 # версия сборки: подставляется в ссылки на app.js/app.css, чтобы Telegram не держал старые файлы
 VERSION = (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or str(int(time.time())))[:8]
+
+
+@app.on_event("startup")
+async def analytics_start():
+    import asyncio
+    app.state.an_task = asyncio.create_task(analytics.loop())
+
+
+@app.on_event("shutdown")
+def analytics_stop():
+    analytics.flush()   # при перезапуске не теряем последние полминуты
 
 
 @app.on_event("startup")
@@ -512,6 +523,18 @@ def me(payload: dict = Body(...), db: Session = Depends(get_db)):
     сервер проверяет заново по подписи Telegram."""
     user = tg.verify_init_data(payload.get("init_data", ""))
     return {"is_admin": bool(user and find_admin(db, user))}
+
+
+@app.post("/api/ev")
+async def an_events(request: Request, payload: dict = Body(...)):
+    """Аналитика: пачка действий с телефона. Сразу отвечаем, в базу пишет фон раз в 30 с."""
+    rate_limit(f"ev:{client_ip(request)}", 1200, 600)   # у мобильных операторов один IP на многих
+    return {"ok": analytics.accept(payload)}
+
+
+@app.get("/api/admin/analytics")
+def admin_analytics(days: int = 7, db: Session = Depends(get_db), admin: Admin = Depends(current_admin)):
+    return analytics.report(db, days)
 
 
 MAX_ITEMS = 20

@@ -100,6 +100,28 @@
   }
 
   // ---------- загрузка ----------
+  // ---- аналитика: анонимно (случайный номер посетителя, без имени и Telegram-id), пачкой раз в 15 с ----
+  const AN = (() => {
+    const rnd = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    const q = [], sid = rnd();
+    let vid, isNew = 0;
+    try { vid = localStorage.getItem('wg_vid'); if (!vid) { vid = rnd(); localStorage.setItem('wg_vid', vid); isNew = 1; } }
+    catch (e) { vid = sid; isNew = 1; }
+    function send(beacon) {
+      if (!q.length || window.SANDBOX) return;
+      const now = Date.now();
+      const body = JSON.stringify({ vid, sid, events: q.splice(0, 60).map(x => ({ e: x.e, p: x.p, c: x.c, v: x.v, n: x.n, a: now - x.at })) });
+      try {
+        if (beacon && navigator.sendBeacon) navigator.sendBeacon('/api/ev', new Blob([body], { type: 'application/json' }));
+        else fetch('/api/ev', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+      } catch (e) { /* аналитика не должна мешать витрине */ }
+    }
+    function ev(e, o = {}) { q.push({ e, ...o, at: Date.now() }); if (window.SANDBOX) (window.__an = window.__an || []).push({ e, ...o }); if (q.length >= 50) send(); }
+    setInterval(send, 15000);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) send(true); });
+    addEventListener('pagehide', () => send(true));
+    return { ev, send, isNew: () => isNew };
+  })();
   async function load() {
     $('bento').innerHTML = '<div class="skeleton"></div>'.repeat(2);
     S.data = await API.catalog();
@@ -114,6 +136,8 @@
     const qp = new URLSearchParams(location.search).get('p');
     const start = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || (qp ? 'p' + qp : '');
     const m = /^p(\d+)$/.exec(start);
+    // источник визита: ссылка с меткой (startapp=post_dec15) или ссылка на картину
+    AN.ev('open', { v: m ? 'ссылка на картину' : (start || 'прямой заход'), n: AN.isNew() });
     if (m) { const p = prod(m[1]); if (p) openProduct(p); }
   }
   async function checkAdmin() {
@@ -200,6 +224,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const p = S.data.promos.find(q => q.id === +(x || e.target.closest('[data-promo]') || {}).dataset?.[x ? 'hide' : 'promo']);
     if (!p) return;
     if (x) { store.set(PROMO_KEY, [...(store.get(PROMO_KEY) || []), p.id + ':' + p.title]); return renderBanners(); }
+    AN.ev('promo', { v: p.title });
     if (p.link_type === 'category') { const c = S.data.categories.find(c => c.id === +p.link_value); c && openCatById(c.id); }
     else if (p.link_type === 'product') { const pr = prod(p.link_value); pr && openProduct(pr); }
     else if (p.link_type === 'url' && p.link_value) openLink(p.link_value);
@@ -282,6 +307,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const back = flip.back;
     flip.sub = { scroll: back.scrollTop };
     flip.catId = id;
+    AN.ev('cat', { c: id, v: 'из «Другое»' });
     delete back.dataset.sub; delete back.dataset.kind;
     back.innerHTML = catPage(catInfo(id)); back.scrollTop = 0;
     back.classList.add('swap'); setTimeout(() => back.classList.remove('swap'), 400);
@@ -329,6 +355,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     Object.assign(el.style, { left: '0px', top: '0px', width: innerWidth + 'px', height: innerHeight + 'px' });
     el.innerHTML = `<div class="flip-in"><div class="face back"></div></div>`;
     const back = el.querySelector('.back'); back.innerHTML = isOther ? otherPage() : catPage(catInfo(tile.dataset.cat));
+    AN.ev(isOther ? 'other' : 'cat', isOther ? {} : { c: +tile.dataset.cat });
     document.body.appendChild(el);
     lock();
     el.animate([{ opacity: 0, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' });
@@ -375,6 +402,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   // ---------- вкладки ----------
   function showTab(t) {
     if (flip) closeCat();
+    AN.ev('tab', { v: { home: 'Главная', catalog: 'Каталог', cart: 'Корзина' }[t] || t });
     const tabs = [...document.querySelectorAll('.tab')];
     tabs.forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     moveGlass(tabs.findIndex(b => b.dataset.tab === t));
@@ -419,6 +447,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       return words.every(w => hay.includes(w));
     });
     $('empty').hidden = !!list.length;
+    if (q.length >= 2) { clearTimeout(renderGrid.t); renderGrid.t = setTimeout(() => { if (renderGrid.last !== q) { renderGrid.last = q; AN.ev('search', { v: q, n: list.length }); } }, 1500); }
     // «Своя картина» — всегда первая в каталоге (кроме поиска)
     const cu = !words.length && cuType() ? customCard() : '';
     $('grid').innerHTML = cu + list.map((p, i) => card(p, i + (cu ? 1 : 0))).join('');
@@ -445,6 +474,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     const b = e.target.closest('[data-kind]');
     if (!b || b.dataset.kind === S.kind) return;
     haptic.sel(); S.kind = b.dataset.kind; segSet($('kindChips'), S.kind); renderGrid();
+    AN.ev('filter', { v: (KINDS.find(x => x[0] === S.kind) || [, 'Все'])[1] });
   };
   $('searchInput').oninput = e => { S.query = e.target.value; $('searchClear').hidden = !S.query; renderGrid(); };
   $('searchClear').onclick = () => { $('searchInput').value = ''; S.query = ''; $('searchClear').hidden = true; renderGrid(); };
@@ -542,6 +572,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     if (!cuType()) return toast('Свою картину пока заказать нельзя');
     Object.assign(CU, CU_START, { done: {} });
     cuStep = 0; haptic.tap(); $('custom').classList.remove('kb'); openSheet('custom'); cuRender();
+    AN.ev('cu', { v: 'Открыли' });
   }
   // две большие карточки с золотой рамкой выбора — как переключатель в каталоге. Пока не выбрано — ничего не подсвечено
   const pick = (k, cur, items) => { const on = CU.done[k] ? cur : null;
@@ -603,6 +634,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
       }
     }
     cuStep += d; haptic.sel(); cuRender();
+    if (d > 0) AN.ev('cu', { v: 'Шаг: ' + ({ orient: 'ориентация', ver: 'версия', frame: 'рамка', size: 'размер', style: 'изображение', done: 'готово' }[cuSteps()[cuStep]] || cuSteps()[cuStep]) });
   }
   function cuPriceRender() {
     const p = cuPriceOf(CU);
@@ -676,6 +708,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
   function cuAddToCart() {
     const c = { orient: CU.orient, ver: CU.ver, own: CU.own, w: CU.w, h: CU.h, style: CU.style, frame: CU.ver === 'prem' ? CU.frame : null };
     cart.push({ product_id: 'custom', custom: c }); saveCart(); updateDot(true); haptic.ok();
+    AN.ev('cart', { v: 'Ваша картина' }); AN.ev('cu', { v: 'В корзину' });
     closeSheet('custom');
     renderCart();
   }
@@ -691,9 +724,9 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     $('aboutText').textContent = st.about || '';
     // ссылки — длинные кнопки: логотип слева, название, стрелка справа
     $('aboutLinks').innerHTML = (st.links || []).filter(l => l.url).map(l => `<a class="soc" href="${esc(l.url)}" data-url="${esc(l.url)}"><span class="ic">${socIcon(l)}</span><span class="nm">${esc(l.title)}</span></a>`).join('');
-    openSheet('about');
+    openSheet('about'); AN.ev('about');
   };
-  $('aboutLinks').onclick = e => { const a = e.target.closest('a'); if (a) { e.preventDefault(); openLink(a.dataset.url); } };
+  $('aboutLinks').onclick = e => { const a = e.target.closest('a'); if (a) { e.preventDefault(); AN.ev('link', { v: a.querySelector('.nm').textContent }); openLink(a.dataset.url); } };
   $('aboutManager').onclick = () => openLink(`https://t.me/${S.data.settings.manager}`);
   $('aboutClose').onclick = () => closeSheet('about');
 
@@ -811,6 +844,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
 
   async function openProduct(p, mode = 'cart') {
     if (!p) return;
+    AN.ev('view', { p: p.id, v: mode === 'cart' ? null : mode });
     S.product = p; S.mode = mode; S.img = null; C.g = null; C.open = null; C.bb = null; C.st = {};
     const t = typeOf(p);
     const init = t ? Shop.initial(t, p) : null;
@@ -1000,6 +1034,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     }
     if (S.mode === 'gift') { closeSheet('product'); return finishBundle(item); }
     cart.push(item); saveCart(); updateDot(true); haptic.ok();
+    AN.ev('cart', { p: item.product_id });
     closeSheet('product');   // без всплывающего окна: точка на «Корзине» и так показывает, что картина добавлена
   };
 
@@ -1079,6 +1114,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
     cart = cart.filter(i => !i.promo && !pk.sel.includes(i));   // одна акция в заказе; картины из заказа не дублируем
     cart.push(...pk.sel.map(i => ({ ...i, promo: true })), { ...gift, promo: true, gift: true });
     saveCart(); updateDot(true);
+    pk.sel.concat([gift]).forEach(i => AN.ev('cart', { p: i.product_id, v: 'акция 1+1=3' }));
     playGift('reveal', gift);
     setTimeout(closePick, 500);
   }
@@ -1389,6 +1425,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*хит\s*$/i.test(b));
           promo: !!(on && B.idx.includes(n)), gift: !!(on && B.gift === n) })); })(),
         promo_code: code && !codeOff() ? code.code : '' });
       haptic.ok();
+      AN.ev('order', { n: cart.length }); AN.send();
       // сразу в чат с менеджером: сообщение с заказом уже написано
       if (tg) tg.openTelegramLink(d.url);
       else if (window.SANDBOX) toast('В Telegram сейчас откроется чат с менеджером с готовым заказом');

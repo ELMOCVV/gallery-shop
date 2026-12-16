@@ -170,3 +170,28 @@ class PromoCode(Base):
     note: Mapped[str] = mapped_column(String(200), default="")
     uses: Mapped[list] = mapped_column(JSON, default=list)             # [{order_id, user, at}]
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class AnEvent(Base):
+    """Аналитика: одно действие посетителя. Никаких имён и Telegram-id — только случайный номер посетителя."""
+    __tablename__ = "an_events"
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime, index=True)
+    vid: Mapped[str] = mapped_column(String(24))          # посетитель (случайный, живёт в телефоне)
+    sid: Mapped[str] = mapped_column(String(24))          # визит (одно открытие витрины)
+    ev: Mapped[str] = mapped_column(String(16), index=True)
+    pid: Mapped[int | None] = mapped_column(Integer, nullable=True)   # товар
+    cid: Mapped[int | None] = mapped_column(Integer, nullable=True)   # категория
+    val: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    n: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class AnDaily(Base):
+    """Итоги дня — сюда сворачиваются старые события, чтобы база не росла."""
+    __tablename__ = "an_daily"
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)    # YYYY-MM-DD (Киев)
+    visitors: Mapped[int] = mapped_column(Integer, default=0)
+    sessions: Mapped[int] = mapped_column(Integer, default=0)
+    views: Mapped[int] = mapped_column(Integer, default=0)
+    carts: Mapped[int] = mapped_column(Integer, default=0)
+    orders: Mapped[int] = mapped_column(Integer, default=0)

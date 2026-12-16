@@ -1011,6 +1011,74 @@
           ${col && col.next ? `<button class="btn sm" data-onext="${o.id}">→ ${col.nextName}</button>` : ''}
         </span></div></div>`;
   }
+  // ---------------- аналитика ----------------
+  let AN = null, anDays = 7, anBusy = false;
+  async function anLoad() {
+    if (anBusy) return; anBusy = true;
+    try { AN = await api('GET', `/api/admin/analytics?days=${anDays}`); } catch (e) { fail(e); }
+    anBusy = false; if (section === 'analytics') render();
+  }
+  const pct = (a, b) => b ? Math.round(a * 100 / b) + '%' : '—';
+  const bars = (list, key, label, max) => {
+    const m = max || Math.max(1, ...list.map(x => x[key]));
+    return list.map(x => `<div class="an-bar"><span class="an-l" title="${esc(x[label])}">${esc(x[label])}</span>
+      <span class="an-t"><i style="width:${Math.max(2, x[key] * 100 / m)}%"></i></span><b>${x[key]}</b></div>`).join('') || '<p class="muted">Пока пусто</p>';
+  };
+  SECTIONS.analytics = () => {
+    const per = [[1, 'Сегодня'], [7, '7 дней'], [30, '30 дней'], [90, '90 дней']].map(([d, t]) =>
+      `<button class="btn sm ${d === anDays ? '' : 'sec'}" data-andays="${d}">${t}</button>`).join('');
+    if (!AN || AN.days !== anDays) { anLoad(); return `<div class="head"><h2>Аналитика</h2><div class="row">${per}</div></div><p class="muted">Считаю…</p>`; }
+    const T = AN.totals, F = AN.funnel, maxDay = Math.max(1, ...AN.by_day.map(d => d.visitors));
+    const maxH = Math.max(1, ...AN.hours);
+    const step = AN.by_day.length > 45 ? 10 : AN.by_day.length > 14 ? 5 : 1;
+    const days = AN.by_day.length > 1 ? `<div class="panel"><h3>Посетители по дням</h3><div class="an-days">${AN.by_day.map((d, i) =>
+      `<div class="an-d" title="${d.day}: ${d.visitors} посет., ${d.sessions} визитов, ${d.orders} заказов"><i style="height:${d.visitors * 100 / maxDay}%">${d.orders ? `<em>${d.orders}</em>` : ''}</i>
+        <span>${(AN.by_day.length - 1 - i) % step ? '' : d.day.slice(8) + '.' + d.day.slice(5, 7)}</span></div>`).join('')}</div>
+      <p class="muted" style="margin:6px 0 0">Высота — посетители за день, золотая цифра — заказы.</p></div>` : '';
+    return `<div class="head"><h2>Аналитика</h2><div class="row">${per}<button class="btn sm sec" data-anreload>Обновить</button></div></div>
+    <p class="muted" style="margin-top:-8px">Анонимно: у каждого посетителя случайный номер, имён и Telegram-аккаунтов здесь нет. Данные за последние 120 дней, старше — только итоги по дням.</p>
+    <div class="an-kpi">
+      <div class="panel"><b>${T.visitors}</b><span>посетителей</span><small>новых: ${T.new_visitors}</small></div>
+      <div class="panel"><b>${T.sessions}</b><span>визитов</span><small>${T.visitors ? (T.sessions / T.visitors).toFixed(1) : 0} на человека</small></div>
+      <div class="panel"><b>${T.views}</b><span>просмотров картин</span><small>${T.sessions ? (T.views / T.sessions).toFixed(1) : 0} за визит</small></div>
+      <div class="panel"><b>${T.real_orders}</b><span>заказов</span><small>конверсия ${pct(F[3].n, F[0].n)}</small></div>
+    </div>
+    ${days}
+    <div class="grid2">
+      <div class="panel"><h3>Путь к заказу</h3>${F.map((s, i) => `<div class="an-f"><span>${s.step}</span>
+        <span class="an-t"><i style="width:${F[0].n ? s.n * 100 / F[0].n : 0}%"></i></span><b>${s.n}</b>
+        <small>${i ? pct(s.n, F[i - 1].n) + ' от пред.' : ''}</small></div>`).join('')}
+        <p class="muted" style="margin:8px 0 0">Где процент резко падает — там люди отваливаются. Считаются визиты.</p></div>
+      <div class="panel"><h3>Когда заходят</h3><div class="an-hours">${AN.hours.map((h, i) =>
+        `<div title="${i}:00 — ${h}"><i style="height:${h * 100 / maxH}%"></i>${i % 3 === 0 ? `<span>${i}</span>` : ''}</div>`).join('')}</div>
+        <p class="muted" style="margin:6px 0 0">По часам (Киев). Лучшее время для постов — перед пиком.</p></div>
+    </div>
+    <div class="panel"><h3>Картины</h3>
+      <table class="an-tab"><tr><th>Картина</th><th title="Сколько раз открыли">Просмотры</th><th title="В скольких визитах положили в корзину">В корзину</th><th title="Сколько раз заказали (без отменённых)">Заказали</th><th title="Из открывших — положили в корзину">Конверсия</th></tr>
+      ${AN.products.map(p => `<tr><td>${esc(p.title)}</td><td>${p.views}</td><td>${p.carts}</td><td>${p.sold}</td><td>${pct(p.carts, p.visits)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Пока пусто</td></tr>'}</table></div>
+    <div class="grid2">
+      <div class="panel"><h3>Категории</h3>${bars(AN.categories, 'n', 'name')}</div>
+      <div class="panel"><h3>Откуда пришли</h3>${bars(AN.sources.map(s => ({ ...s, label: s.name + (s.orders ? ` · заказов: ${s.orders}` : '') })), 'sessions', 'label')}
+        <p class="muted" style="margin:8px 0 0">Чтобы видеть, какой пост или реклама привели людей, давайте ссылку с меткой:
+        <code>t.me/бот/app?startapp=post_15dec</code> — здесь появится «post_15dec».</p></div>
+    </div>
+    <div class="grid2">
+      <div class="panel"><h3>Что ищут</h3>${AN.searches.length ? `<table class="an-tab"><tr><th>Запрос</th><th>Раз</th><th>Ничего не нашли</th></tr>
+        ${AN.searches.map(s => `<tr class="${s.zero && s.zero >= s.n ? 'zero' : ''}"><td>${esc(s.q)}</td><td>${s.n}</td><td>${s.zero || ''}</td></tr>`).join('')}</table>
+        <p class="muted" style="margin:8px 0 0">Красным — искали и ни разу ничего не нашли: подсказка, что добавить.</p>` : '<p class="muted">Пока пусто</p>'}</div>
+      <div class="panel"><h3>Нажатия</h3>
+        <h4>Фильтр</h4>${bars(AN.filters, 'n', 'name')}
+        <h4>Вкладки</h4>${bars(AN.tabs, 'n', 'name')}
+        <h4>Ссылки в «О нас»</h4>${bars(AN.links, 'n', 'name')}
+        <h4>«Ваша картина»</h4>${bars(AN.custom, 'n', 'name')}</div>
+    </div>`;
+  };
+  $('main').addEventListener('click', e => {
+    const d = e.target.closest('[data-andays]');
+    if (d) { anDays = +d.dataset.andays; AN = null; render(); }
+    if (e.target.closest('[data-anreload]')) { AN = null; render(); }
+  });
+
   SECTIONS.orders = () => {
     const by = st => D.orders.filter(o => (o.status || 'new') === st);
     const biz = D.business && D.business.enabled;
