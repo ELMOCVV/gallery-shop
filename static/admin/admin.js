@@ -1000,7 +1000,7 @@
     const col = COLS.find(c => c.id === o.status), c = o.customer || {};
     const items = (o.items || []).map(i => `<li>${esc(i.title)}${i.gift ? ' <span class="pill gift">подарок</span>' : ''}</li>`).join('');
     return `<div class="oc" draggable="${!TOUCH}" data-oid="${o.id}">
-      <div class="oc-h"><b>№${o.id}</b><span>${ago(o.created_at)}</span></div>
+      <div class="oc-h"><b>№${o.id}${o.is_test ? ' <span class="pill test" title="Заказ админа или человека из списка «свои»: в бота не отправлялся, в бестселлеры не считается">тест</span>' : ''}</b><span>${ago(o.created_at)}</span></div>
       <div class="oc-who">${esc(whoOf(o))}${c.username ? ` · <a href="https://t.me/${esc(c.username)}" target="_blank">@${esc(c.username)}</a>` : ''}</div>
       <ul class="oc-items">${items || `<li>${esc((o.text || '').split('\n')[0])}</li>`}</ul>
       ${o.promo_code ? `<div class="oc-code">Промокод <b>${esc(o.promo_code)}</b> · −${o.discount} ${esc(D.settings.currency || 'грн')}</div>` : ''}
@@ -1036,7 +1036,7 @@
         <span>${(AN.by_day.length - 1 - i) % step ? '' : d.day.slice(8) + '.' + d.day.slice(5, 7)}</span></div>`).join('')}</div>
       <p class="muted" style="margin:6px 0 0">Высота — посетители за день, золотая цифра — заказы.</p></div>` : '';
     return `<div class="head"><h2>Аналитика</h2><div class="row">${per}<button class="btn sm sec" data-anreload>Обновить</button></div></div>
-    <p class="muted" style="margin-top:-8px">Анонимно: у каждого посетителя случайный номер, имён и Telegram-аккаунтов здесь нет. Данные за последние 120 дней, старше — только итоги по дням.</p>
+    <p class="muted" style="margin-top:-8px">Считаются только покупатели: админы и «свои» из настроек не попадают. Анонимно: у каждого посетителя случайный номер, имён и Telegram-аккаунтов здесь нет. Данные за последние 120 дней, старше — только итоги по дням.</p>
     <div class="an-kpi">
       <div class="panel"><b>${T.visitors}</b><span>посетителей</span><small>новых: ${T.new_visitors}</small></div>
       <div class="panel"><b>${T.sessions}</b><span>визитов</span><small>${T.visitors ? (T.sessions / T.visitors).toFixed(1) : 0} на человека</small></div>
@@ -1169,6 +1169,9 @@
         <label class="f">Картина — «новинка» первые, дней<input type="number" min="1" max="365" data-f="new_days" value="${esc(s.new_days ?? 30)}"></label>
       </div>
       <label class="f" style="margin-top:10px">Текст «О нас»<textarea data-f="about">${esc(s.about)}</textarea></label>
+      <label class="f" style="margin-top:10px">Свои — не считать (юзернеймы или Telegram-id, через пробел или с новой строки)
+        <textarea data-f="no_track" rows="2" placeholder="@woopikse 123456789">${esc(s.no_track || '')}</textarea>
+        <span class="muted">Их действия не попадают в аналитику, а заказы — тестовые: не приходят в бота и не влияют на бестселлеры. Админы не считаются всегда, вписывать их не нужно.</span></label>
       <h3 style="margin-top:16px">Ссылки (вкладка «О нас»)</h3>
       <div id="linksBox">${(s.links || []).map(linkRow).join('')}</div>
       <div class="row" style="margin-top:8px"><button class="btn sm sec" id="linkAdd">+ ссылка</button><span style="flex:1"></span><button class="btn" id="setSave">Сохранить настройки</button></div>

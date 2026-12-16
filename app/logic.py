@@ -134,6 +134,8 @@ def order_counts(db: Session, days: int) -> Counter:
     cnt = Counter()
     # хиты — по настоящим заказам: неотправленные и отменённые не считаем
     for o in db.scalars(select(Order).where(Order.created_at >= since, Order.status.not_in(("draft", "cancelled")))):
+        if o.is_test:   # тестовые заказы своих в хиты не идут
+            continue
         ids = {i.get("product_id") for i in (o.items or []) if isinstance(i, dict)} or {o.product_id}
         for pid in ids:
             if pid:

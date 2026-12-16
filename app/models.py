@@ -153,6 +153,7 @@ class Order(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     promo_code: Mapped[str] = mapped_column(String(40), default="")   # применённый промокод
     discount: Mapped[int] = mapped_column(Integer, default=0)          # скидка по нему, грн
+    is_test: Mapped[bool] = mapped_column(Boolean, default=False)      # заказ админа или человека из списка «не считать»
 
 
 class PromoCode(Base):

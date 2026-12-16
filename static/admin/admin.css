@@ -323,3 +323,4 @@ tr.dragging td { background: #fff8ea; }
 @media (max-width: 760px) { .an-kpi { grid-template-columns: 1fr 1fr; } .an-f { grid-template-columns: 110px 1fr 36px; } .an-f small { display: none; } }
 .an-d span:empty { visibility: hidden; } .an-d span:empty::before { content: '.'; }
 .grid2 .panel .an-bar { grid-template-columns: minmax(90px, 50%) 1fr 44px; }
+.pill.test { background: #eee; color: #777; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }

@@ -370,7 +370,8 @@ def migrate():
                                "on_home": "BOOLEAN DEFAULT FALSE"},
                 "promos": {"kind": "VARCHAR(20) DEFAULT 'banner'", "pic1_id": "INTEGER", "pic2_id": "INTEGER"},
                 "orders": {"items": "JSON", "status": "VARCHAR(12) DEFAULT 'new'", "status_at": "TIMESTAMP", "note": "TEXT DEFAULT ''",
-                           "promo_code": "VARCHAR(40) DEFAULT ''", "discount": "INTEGER DEFAULT 0"}}
+                           "promo_code": "VARCHAR(40) DEFAULT ''", "discount": "INTEGER DEFAULT 0",
+                           "is_test": "BOOLEAN DEFAULT FALSE"}}
     insp = inspect(engine)
     with engine.begin() as conn:
         for table, cols in new_cols.items():
@@ -487,6 +488,23 @@ def media(key: str):
 
 # ---------------- витрина ----------------
 
+def no_track_list(db: Session) -> list[str]:
+    st = db.get(Setting, "no_track")
+    raw = st.value if st and isinstance(st.value, str) else ""
+    return [x.strip().lstrip("@").lower() for x in re.split(r"[\s,;]+", raw) if x.strip().lstrip("@")]
+
+
+def is_staff(db: Session, user: dict | None) -> bool:
+    """Свои (админы и люди из списка «не считать»): их действия не идут в аналитику,
+    их заказы — тестовые: не уходят в бота и не влияют на бестселлеры."""
+    if not user or not user.get("id"):
+        return False
+    if find_admin(db, user):
+        return True
+    names = no_track_list(db)
+    return str(user["id"]) in names or (user.get("username") or "").lower() in names
+
+
 def manager_username(settings: dict) -> str:
     return (settings.get("manager") or MANAGER_USERNAME).lstrip("@")
 
@@ -496,8 +514,9 @@ def catalog(db: Session = Depends(get_db)):
     types = type_tree(db)
     tmap = {t["id"]: t for t in types}
     products = db.scalars(select(Product).where(Product.is_active.is_(True)).order_by(Product.sort, Product.id.desc())).all()
-    settings = get_settings(db)
-    settings["manager"] = manager_username(settings)
+    full = get_settings(db)
+    settings = {k: v for k, v in full.items() if k in DEFAULT_SETTINGS or k in ("avatar_url", "custom")}
+    settings["manager"] = manager_username(full)
     pub = []
     for p in products:
         d = product_dict(p, tmap)
@@ -518,11 +537,18 @@ def catalog(db: Session = Depends(get_db)):
 
 
 @app.post("/api/me")
-def me(payload: dict = Body(...), db: Session = Depends(get_db)):
-    """Показывать ли кнопку админки. Сама кнопка ничего не открывает: каждый запрос админки
-    сервер проверяет заново по подписи Telegram."""
+def me(request: Request, payload: dict = Body(...), db: Session = Depends(get_db)):
+    """Показывать ли кнопку админки и считать ли этого человека в аналитике. Сама кнопка ничего не открывает:
+    каждый запрос админки сервер проверяет заново по подписи Telegram."""
     user = tg.verify_init_data(payload.get("init_data", ""))
-    return {"is_admin": bool(user and find_admin(db, user))}
+    is_admin = bool(user and find_admin(db, user))
+    staff = is_admin or is_staff(db, user)
+    if not user:   # витрина открыта в браузере на компьютере, где вошли в админку (только чтение — без проверки CSRF)
+        from .auth import COOKIE, read_session
+        data = read_session(request.cookies.get(COOKIE, ""))
+        a = db.get(Admin, data["a"]) if data else None
+        staff = bool(a and (a.token_version or 0) == data.get("v"))
+    return {"is_admin": is_admin, "no_track": staff}
 
 
 @app.post("/api/ev")
@@ -707,16 +733,17 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
 
     # бизнес-режим подключён — бот видит переписку менеджера: заказ ждёт, пока покупатель
     # правда отправит сообщение; иначе — сразу новый, как раньше
-    wait_msg = business_on(db)
+    test = is_staff(db, user)          # свои: заказ тестовый — в бота не уходит, в бестселлеры не считается
+    wait_msg = business_on(db) and not test
     order = Order(product_id=next((i["product_id"] for i in items if i["product_id"]), None), items=items, customer=user, text=order_text, price=total,
                   status="draft" if wait_msg else "new", status_at=datetime.utcnow(),
-                  promo_code=code.code if code else "", discount=disc)
+                  promo_code=code.code if code else "", discount=disc, is_test=test)
     db.add(order)
     if code:
         db.flush()
         promocodes.use(code, order.id, user)
     db.commit()
-    if not wait_msg:
+    if not wait_msg and not test:
         await notify_order(db, order)
 
     manager = manager_username(settings)

@@ -104,11 +104,13 @@
   const AN = (() => {
     const rnd = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
     const q = [], sid = rnd();
-    let vid, isNew = 0;
+    let vid, isNew = 0, hold = true, off = false;
+    setTimeout(() => { hold = false; }, 8000);   // сервер не ответил — всё равно считаем
     try { vid = localStorage.getItem('wg_vid'); if (!vid) { vid = rnd(); localStorage.setItem('wg_vid', vid); isNew = 1; } }
     catch (e) { vid = sid; isNew = 1; }
     function send(beacon) {
-      if (!q.length || window.SANDBOX) return;
+      if (off) { q.length = 0; return; }
+      if (!q.length || hold || window.SANDBOX) return;
       const now = Date.now();
       const body = JSON.stringify({ vid, sid, events: q.splice(0, 60).map(x => ({ e: x.e, p: x.p, c: x.c, v: x.v, n: x.n, a: now - x.at })) });
       try {
@@ -116,11 +118,13 @@
         else fetch('/api/ev', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
       } catch (e) { /* аналитика не должна мешать витрине */ }
     }
-    function ev(e, o = {}) { q.push({ e, ...o, at: Date.now() }); if (window.SANDBOX) (window.__an = window.__an || []).push({ e, ...o }); if (q.length >= 50) send(); }
+    function ev(e, o = {}) { if (off) return; q.push({ e, ...o, at: Date.now() }); if (window.SANDBOX) (window.__an = window.__an || []).push({ e, ...o }); if (q.length >= 50) send(); }
     setInterval(send, 15000);
     document.addEventListener('visibilitychange', () => { if (document.hidden) send(true); });
     addEventListener('pagehide', () => send(true));
-    return { ev, send, isNew: () => isNew };
+    // админы и люди из списка «не считать» в аналитику не попадают
+    function staff(no) { if (no) { off = true; q.length = 0; } hold = false; }
+    return { ev, send, staff, isNew: () => isNew };
   })();
   async function load() {
     $('bento').innerHTML = '<div class="skeleton"></div>'.repeat(2);
@@ -141,9 +145,12 @@
     if (m) { const p = prod(m[1]); if (p) openProduct(p); }
   }
   async function checkAdmin() {
-    if (!tg || !tg.initData) return;
+    if (window.SANDBOX) return AN.staff(false);
+    let r = null;
+    try { r = await API.me(tg && tg.initData || ''); } catch (e) { /* нет связи — считаем как обычного */ }
+    AN.staff(!!(r && r.no_track));
+    if (!tg || !tg.initData || !r) return;
     try {
-      const r = await API.me(tg.initData);
       if (r.is_admin) {
         // админка открывается здесь же, внутри Mini App; доступ сервер проверяет на каждый запрос
         $('btnAdmin').hidden = false;

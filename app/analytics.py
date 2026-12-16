@@ -188,7 +188,7 @@ def report(db: Session, days: int) -> dict:
     o_rows = db.scalars(select(Order).where(Order.created_at >= start)).all()
     sold = Counter()
     for o in o_rows:
-        if o.status in ("cancelled", "draft"):
+        if o.status in ("cancelled", "draft") or o.is_test:
             continue
         for it in (o.items or []):
             if it.get("product_id"):
@@ -211,7 +211,7 @@ def report(db: Session, days: int) -> dict:
         "days": days,
         "totals": {"visitors": len(visitors), "new_visitors": len(new_v), "sessions": len(sessions),
                    "views": sum(p_view.values()), "orders": len(funnel_sets["order"]),
-                   "real_orders": len([o for o in o_rows if o.status not in ("cancelled", "draft")])},
+                   "real_orders": len([o for o in o_rows if o.status not in ("cancelled", "draft") and not o.is_test])},
         "funnel": [{"step": "Открыли витрину", "n": len(funnel_sets["open"])},
                    {"step": "Смотрели картину", "n": len(funnel_sets["view"])},
                    {"step": "Положили в корзину", "n": len(funnel_sets["cart"])},
