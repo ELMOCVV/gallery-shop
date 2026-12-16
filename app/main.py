@@ -897,7 +897,7 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
     test = is_staff(db, user)          # свои: заказ тестовый — в бота не уходит, в бестселлеры не считается
     wait_msg = business_on(db) and not test
     order = Order(product_id=next((i["product_id"] for i in items if i["product_id"]), None), items=items, customer=user, text=order_text, price=total,
-                  status="draft" if wait_msg else "new", status_at=datetime.utcnow(),
+                  status="draft" if wait_msg else "pending" if not test else "new", status_at=datetime.utcnow(),
                   promo_code=code.code if code else "", discount=disc, is_test=test)
     db.add(order)
     if code:
@@ -914,8 +914,9 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
             "url": f"https://t.me/{manager}?text={quote(message)}"}
 
 
-ALLOWED_UPDATES = ["message", "business_connection", "business_message"]
-ORDER_STATUSES = ("draft", "new", "paid", "ready", "shipped", "cancelled")
+ALLOWED_UPDATES = ["message", "business_connection", "business_message", "callback_query"]
+# pending — пришёл в бота, ждёт «В панель» / «Не добавлять»; skipped — решили не добавлять
+ORDER_STATUSES = ("draft", "pending", "skipped", "new", "paid", "ready", "shipped", "cancelled")
 
 
 def business_on(db: Session) -> bool:
@@ -924,7 +925,8 @@ def business_on(db: Session) -> bool:
 
 
 async def notify_order(db: Session, order: Order):
-    """Копия заказа админам в бота."""
+    """Копия заказа админам в бота — с кнопками «В панель» / «Не добавлять».
+    Никому не ушло (нет админов с ботом) — заказ сразу в панели, чтобы не потерялся."""
     user = order.customer or {}
     who = " ".join(x for x in [user.get("first_name"), user.get("last_name")] if x) or "Покупатель"
     if user.get("username"):
@@ -932,9 +934,41 @@ async def notify_order(db: Session, order: Order):
     copy = f"🛒 Заказ №{order.id}\n{who}\n\n{order.text}"
     if user.get("id"):
         copy += f"\n\nНаписать: tg://user?id={user['id']}"
+    kb = {"inline_keyboard": [[{"text": "✅ В панель", "callback_data": f"ord:add:{order.id}"},
+                               {"text": "✖ Не добавлять", "callback_data": f"ord:skip:{order.id}"}]]}
+    sent = 0
     for a in db.scalars(select(Admin).where(Admin.notify.is_(True))):
         if a.telegram_id:
-            await tg.call("sendMessage", chat_id=a.telegram_id, text=copy)
+            r = await tg.call("sendMessage", chat_id=a.telegram_id, text=copy, reply_markup=kb)
+            sent += 1 if r.get("ok") else 0
+    if not sent and order.status == "pending":
+        order.status, order.status_at = "new", datetime.utcnow()
+        db.commit()
+
+
+async def on_order_button(db: Session, cq: dict):
+    """Кнопка под заказом в боте: «В панель» — заказ появляется в «Новых», «Не добавлять» — уходит в «Не добавлены»."""
+    frm = cq.get("from") or {}
+    m = re.fullmatch(r"ord:(add|skip):(\d+)", cq.get("data") or "")
+    admin = db.scalars(select(Admin).where(Admin.telegram_id == frm.get("id"))).first() if frm.get("id") else None
+    if not m or not admin:
+        await tg.call("answerCallbackQuery", callback_query_id=cq.get("id"), text="Нет доступа")
+        return
+    act, order = m.group(1), db.get(Order, int(m.group(2)))
+    if not order:
+        await tg.call("answerCallbackQuery", callback_query_id=cq.get("id"), text="Заказ удалён")
+        return
+    if order.status == "pending":
+        order.status, order.status_at = ("new" if act == "add" else "skipped"), datetime.utcnow()
+        db.commit()
+        note = "✅ Добавлен в панель" if act == "add" else "✖ Не добавлен в панель"
+    else:
+        note = "Уже решено: " + ("в панели" if order.status not in ("skipped", "draft") else "не добавлен")
+    await tg.call("answerCallbackQuery", callback_query_id=cq.get("id"), text=note)
+    msg = cq.get("message") or {}
+    if msg.get("message_id"):   # под сообщением вместо кнопок — что решили
+        await tg.call("editMessageText", chat_id=msg["chat"]["id"], message_id=msg["message_id"],
+                      text=(msg.get("text") or "")[:3900] + "\n\n" + note)
 
 
 ORDER_RE = re.compile(r"Заказ\s*№\s*(\d+)")
@@ -969,7 +1003,7 @@ async def on_business_update(db: Session, upd: dict):
     # заказ подтверждает только тот, кто его оформил
     if not order or order.status != "draft" or (order.customer or {}).get("id") != sender:
         return
-    order.status, order.status_at = "new", datetime.utcnow()
+    order.status, order.status_at = "pending", datetime.utcnow()
     db.commit()
     await notify_order(db, order)
 
@@ -996,6 +1030,18 @@ def order_update(oid: int, data: dict = Body(...), admin: Admin = Depends(curren
                      "status_at": o.status_at.isoformat() if o.status_at else None}
 
 
+@app.delete("/api/admin/orders/{oid}")
+def order_delete(oid: int, admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    """Удалить заказ насовсем (с доски). Промокод, если был, снова можно использовать."""
+    o = db.get(Order, oid) or _404()
+    c = db.scalars(select(PromoCode).where(PromoCode.code == o.promo_code)).first() if o.promo_code else None
+    if c and o.status != "cancelled":
+        promocodes.release(c, o.id)
+    db.delete(o)
+    db.commit()
+    return {"ok": True}
+
+
 # ---------------- бот ----------------
 
 @app.post("/bot/webhook/{secret}")
@@ -1005,6 +1051,9 @@ async def bot_webhook(secret: str, request: Request, db: Session = Depends(get_d
     if not (_hmac.compare_digest(secret, WEBHOOK_SECRET) and _hmac.compare_digest(header, WEBHOOK_SECRET)):
         raise HTTPException(403)
     upd = await request.json()
+    if upd.get("callback_query"):
+        await on_order_button(db, upd["callback_query"])
+        return {"ok": True}
     if upd.get("business_connection") or upd.get("business_message"):
         await on_business_update(db, upd)
         return {"ok": True}

@@ -1230,7 +1230,7 @@
     { id: 'ready', name: 'Готовы к отправке', next: 'shipped', nextName: 'Отправлен' },
     { id: 'shipped', name: 'Отправлены' },
   ];
-  const ST_NAME = { draft: 'Не отправлен', new: 'Новый', paid: 'Оплачен', ready: 'Готов к отправке', shipped: 'Отправлен', cancelled: 'Отменён' };
+  const ST_NAME = { draft: 'Не отправлен', pending: 'Ждёт решения в боте', skipped: 'Не добавлен', new: 'Новый', paid: 'Оплачен', ready: 'Готов к отправке', shipped: 'Отправлен', cancelled: 'Отменён' };
   const ago = iso => {
     if (!iso) return '';
     const m = Math.round((Date.now() - new Date(iso + 'Z')) / 60000);
@@ -1245,7 +1245,7 @@
     const col = COLS.find(c => c.id === o.status), c = o.customer || {};
     const items = (o.items || []).map(i => `<li>${esc(i.title)}${i.gift ? ' <span class="pill gift">подарок</span>' : ''}</li>`).join('');
     return `<div class="oc" draggable="${!TOUCH}" data-oid="${o.id}">
-      <div class="oc-h"><b>№${o.id}${o.is_test ? ' <span class="pill test" title="Заказ админа или человека из списка «свои»: в бота не отправлялся, в бестселлеры не считается">тест</span>' : ''}</b><span>${ago(o.created_at)}</span></div>
+      <div class="oc-h"><b>№${o.id}${o.is_test ? ' <span class="pill test" title="Заказ админа или человека из списка «свои»: в бота не отправлялся, в бестселлеры не считается">тест</span>' : ''}</b><span>${ago(o.created_at)}<button class="oc-del" data-odel="${o.id}" title="Удалить заказ" aria-label="Удалить">✕</button></span></div>
       <div class="oc-who">${esc(whoOf(o))}${c.username ? ` · <a href="https://t.me/${esc(c.username)}" target="_blank">@${esc(c.username)}</a>` : ''}</div>
       <ul class="oc-items">${items || `<li>${esc((o.text || '').split('\n')[0])}</li>`}</ul>
       ${o.promo_code ? `<div class="oc-code">Промокод <b>${esc(o.promo_code)}</b> · −${o.discount} ${esc(D.settings.currency || 'грн')}</div>` : ''}
@@ -1328,11 +1328,13 @@
   SECTIONS.orders = () => {
     const by = st => D.orders.filter(o => (o.status || 'new') === st);
     const biz = D.business && D.business.enabled;
-    const drafts = by('draft'), canc = by('cancelled');
+    const drafts = by('draft'), canc = by('cancelled'), pend = by('pending'), skip = by('skipped');
+    const arch = { draft: drafts, cancelled: canc, pending: pend, skipped: skip };
     return `<div class="head"><h2>Заказы</h2></div>
     <p class="muted" style="margin-top:-8px">${biz
-      ? '✅ Заказ появляется здесь и в боте, когда покупатель отправил сообщение менеджеру.'
-      : 'Сейчас заказ появляется сразу, как покупатель нажал «Отправить заказ менеджеру». Чтобы он приходил только после того, как сообщение отправлено, подключите бота к аккаунту менеджера: Telegram → Настройки → Telegram для бизнеса → Чат-боты (нужен Telegram Premium).'}
+      ? '✅ Заказ приходит в бота, когда покупатель отправил сообщение менеджеру.'
+      : 'Заказ приходит в бота, как только покупатель нажал «Отправить заказ менеджеру».'}
+      Под ним кнопки <b>«✅ В панель»</b> и <b>«✖ Не добавлять»</b> — сюда попадает после «В панель». ✕ на карточке — удалить заказ.
       ${TOUCH ? 'Колонки листаются вбок, статус меняется кнопкой со стрелкой.' : 'Перетаскивайте карточки между колонками или жмите кнопку со стрелкой.'}</p>
     <div class="board">${COLS.map(c => { const list = by(c.id); return `<section class="bcol" data-col="${c.id}">
       <div class="bcol-h"><span class="sdot ${c.id}"></span>${c.name}<i>${list.length}</i></div>
@@ -1340,14 +1342,21 @@
     <div class="row" style="margin-top:14px">
       ${canc.length ? `<button class="btn sm sec" data-arch="cancelled">Отменённые (${canc.length})</button>` : ''}
       ${drafts.length ? `<button class="btn sm sec" data-arch="draft">Не отправлены покупателем (${drafts.length})</button>` : ''}
+      ${pend.length ? `<button class="btn sm sec" data-arch="pending">Ждут решения в боте (${pend.length})</button>` : ''}
+      ${skip.length ? `<button class="btn sm sec" data-arch="skipped">Не добавлены (${skip.length})</button>` : ''}
     </div>
-    ${showArchive ? `<div class="board arch">${(showArchive === 'draft' ? drafts : canc).map(orderCard).join('')}</div>` : ''}`;
+    ${showArchive && arch[showArchive] ? `<div class="board arch">${arch[showArchive].map(orderCard).join('') || '<div class="bempty">Пусто</div>'}</div>` : ''}`;
   };
   async function setStatus(id, status) {
     const o = D.orders.find(x => x.id === +id); if (!o || o.status === status) return;
     const prev = o.status; o.status = status; render();
     try { await api('PUT', '/api/admin/orders/' + id, { status }); toast(`№${id}: ${ST_NAME[status]}`); }
     catch (e) { o.status = prev; render(); toast(e.message); }
+  }
+  async function delOrder(id) {
+    if (!await ask(`Удалить заказ №${id} насовсем? Вернуть его будет нельзя.`, { ok: 'Удалить', danger: true })) return false;
+    try { await api('DELETE', '/api/admin/orders/' + id); D.orders = D.orders.filter(o => o.id !== +id); render(); toast(`Заказ №${id} удалён`); return true; }
+    catch (e) { toast(e.message); return false; }
   }
   function openOrder(id) {
     const o = D.orders.find(x => x.id === +id); if (!o) return;
@@ -1356,11 +1365,13 @@
       <p class="muted" style="margin-top:-6px">${new Date(o.created_at + 'Z').toLocaleString('ru-RU')} · ${esc(whoOf(o))}
         ${link ? ` · <a href="${esc(link)}" target="_blank">Написать покупателю</a>` : ''}</p>
       <div class="order-text panel" style="margin:10px 0">${esc(o.text)}</div>
-      <label class="f">Статус<select id="oSt">${Object.entries(ST_NAME).filter(([k]) => k !== 'draft' || o.status === 'draft')
+      <label class="f">Статус<select id="oSt">${Object.entries(ST_NAME).filter(([k]) => !['draft', 'pending'].includes(k) || o.status === k)
         .map(([k, v]) => `<option value="${k}" ${k === o.status ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label class="f" style="margin-top:10px">Заметка (видно только в админке)<textarea id="oNote" rows="3" placeholder="Например: оплатил на карту, ТТН 2045…">${esc(o.note || '')}</textarea></label>
       <div class="row" style="justify-content:flex-end;margin-top:14px">
+        <button class="btn danger" id="oDel" style="margin-right:auto">Удалить заказ</button>
         <button class="btn sec" id="oCancel">Закрыть</button><button class="btn" id="oSave">Сохранить</button></div>`);
+    $('oDel').onclick = async () => { if (await delOrder(o.id)) closeModal(); };
     $('oCancel').onclick = closeModal;
     $('oSave').onclick = async () => {
       try {
@@ -1372,8 +1383,9 @@
   afterRender.orders = () => {
     const m = $('main');
     m.onclick = e => {
-      const n = e.target.closest('[data-onext]'), mo = e.target.closest('[data-omore]'), ar = e.target.closest('[data-arch]');
-      if (n) { const o = D.orders.find(x => x.id === +n.dataset.onext), c = COLS.find(c => c.id === o.status); c && c.next && setStatus(o.id, c.next); }
+      const n = e.target.closest('[data-onext]'), mo = e.target.closest('[data-omore]'), ar = e.target.closest('[data-arch]'), dl = e.target.closest('[data-odel]');
+      if (dl) delOrder(dl.dataset.odel);
+      else if (n) { const o = D.orders.find(x => x.id === +n.dataset.onext), c = COLS.find(c => c.id === o.status); c && c.next && setStatus(o.id, c.next); }
       else if (mo) openOrder(mo.dataset.omore);
       else if (ar) { showArchive = showArchive === ar.dataset.arch ? '' : ar.dataset.arch; render(); }
     };

@@ -380,3 +380,6 @@ details.adv { margin-top: 4px; } details.adv > summary { cursor: pointer; paddin
 .hb-save { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .pfr { margin-top: 5px; font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .pfr select { padding: 3px 6px; font-size: 12px; width: auto; }
+/* удалить заказ с доски */
+.oc-del { border: 0; background: none; color: #b9b0a2; font-size: 13px; padding: 0 0 0 8px; cursor: pointer; line-height: 1; }
+.oc-del:hover { color: #b0372b; }
