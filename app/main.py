@@ -1429,12 +1429,21 @@ async def upload(kind: str, file: UploadFile = File(...), admin: Admin = Depends
 
 # ---------------- посты в канал ----------------
 def _post_preview(key: str) -> str | None:
-    """Картинка для предпросмотра в админке. Чистый оригинал сайт не раздаёт — вместо него витринная копия."""
+    """Картинка для предпросмотра в админке. Чистый оригинал витрина не раздаёт — его показывает только админке /api/admin-media."""
     if not key:
         return None
     if re.search(r"/orig\.[a-z]+$", key):
-        key = key.rsplit("/", 1)[0] + "/large.jpg"
+        return f"/api/admin-media?key={key}"
     return f"/media/{key}"
+
+
+@app.get("/api/admin-media")
+def admin_media(key: str, admin: Admin = Depends(current_admin)):
+    """Чистое фото картины — только для админа (предпросмотр поста), покупателям не отдаётся."""
+    if not re.fullmatch(r"products/[0-9a-f]{32}/orig\.[a-z]+", key):
+        raise HTTPException(404)
+    got = storage.get(key) or _404()
+    return Response(content=got[0], media_type=got[1], headers={"Cache-Control": "private, max-age=3600"})
 
 
 def _post_dict(p: ChannelPost) -> dict:

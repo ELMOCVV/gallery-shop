@@ -119,10 +119,10 @@ async def scheduler(session_factory, get_settings):
 def product_photo_options(p: Product) -> list[dict]:
     """Какие фото можно взять для поста о картине."""
     out = []
+    if p.image_key:   # по умолчанию — чистое фото, без водяного знака
+        out.append({"key": p.image_key, "label": "Фото картины (без водяного знака)"})
     if p.large_key:
-        out.append({"key": p.large_key, "label": "С витрины (с водяным знаком)"})
-    if p.image_key:
-        out.append({"key": p.image_key, "label": "Чистое фото (без водяного знака)"})
+        out.append({"key": p.large_key, "label": "С водяным знаком"})
     for i, ph in enumerate(p.photos or []):
         if ph.get("key"):
             out.append({"key": ph["key"], "label": f"Реальное фото {i + 1}"})
