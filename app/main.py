@@ -12,14 +12,14 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import analytics, images, promocodes, storage, tg
+from . import analytics, images, posts, promocodes, storage, tg
 from .auth import (clear_session_cookie, client_ip, current_admin, find_admin, rate_limit,
                    set_session_cookie)
 from .config import BASE_DIR, BOT_TOKEN, DEV_LOGIN, MANAGER_USERNAME, PUBLIC_URL
 from .db import Base, SessionLocal, engine, get_db
 from .logic import (DEFAULT_SETTINGS, work_name, active_promos, categories, frames_list, get_settings, hit_ids, new_ids, order_counts,
                     product_dict, resolve_price, row, type_tree)
-from .models import Admin, Category, Frame, Option, OptionValue, Order, Product, ProductType, Promo, PromoCode, Setting
+from .models import Admin, Category, ChannelPost, Frame, Option, OptionValue, Order, Product, ProductType, Promo, PromoCode, Setting
 from .seed import seed
 
 app = FastAPI(title="Gallery Shop")
@@ -33,6 +33,7 @@ VERSION = (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or str(int(time.time())))[:8
 async def analytics_start():
     import asyncio
     app.state.an_task = asyncio.create_task(analytics.loop())
+    app.state.posts_task = asyncio.create_task(posts.scheduler(SessionLocal, get_settings))
 
 
 @app.on_event("shutdown")
@@ -1424,6 +1425,124 @@ async def upload(kind: str, file: UploadFile = File(...), admin: Admin = Depends
     except Exception:
         raise HTTPException(400, "Не получилось открыть картинку. Нужен PNG, JPG или WEBP.")
     raise HTTPException(404)
+
+
+# ---------------- посты в канал ----------------
+def _post_preview(key: str) -> str | None:
+    """Картинка для предпросмотра в админке. Чистый оригинал сайт не раздаёт — вместо него витринная копия."""
+    if not key:
+        return None
+    if re.search(r"/orig\.[a-z]+$", key):
+        key = key.rsplit("/", 1)[0] + "/large.jpg"
+    return f"/media/{key}"
+
+
+def _post_dict(p: ChannelPost) -> dict:
+    d = {c.name: getattr(p, c.name) for c in ChannelPost.__table__.columns}
+    for k in ("created_at", "send_at", "sent_at"):
+        d[k] = d[k].isoformat() + "Z" if d[k] else None
+    d["preview"] = _post_preview(p.photo_key)
+    return d
+
+
+def _post_fill(p: ChannelPost, data: dict, db: Session, sent: bool):
+    """Поля поста из админки. У вышедшего меняются только текст, кнопки и «закрепить»."""
+    if "text" in data:
+        p.text = str(data["text"] or "")[:5000]
+    if "buttons" in data:
+        p.buttons = [{"kind": str(b.get("kind") or "link")[:10], "text": str(b.get("text") or "")[:60],
+                      "url": str(b.get("url") or "")[:500]} for b in (data["buttons"] or [])[:8] if isinstance(b, dict)]
+    if "pin" in data:
+        p.pin = bool(data["pin"])
+    if sent:
+        return
+    if "product_id" in data:
+        p.product_id = int(data["product_id"]) if data["product_id"] else None
+    if "photo_key" in data:
+        key = str(data["photo_key"] or "")
+        if key and not storage.get(key):
+            raise HTTPException(400, "Фото не найдено")
+        p.photo_key = key
+    if "send_at" in data:
+        p.send_at = datetime.fromisoformat(str(data["send_at"]).replace("Z", "+00:00")).replace(tzinfo=None) if data["send_at"] else None
+    limit = posts.CAPTION_MAX if p.photo_key else posts.TEXT_MAX
+    if posts.visible_len(p.text) > limit:
+        raise HTTPException(400, f"Текст длиннее {limit} символов — Telegram не примет. Сократите, пожалуйста")
+    if not p.text.strip() and not p.photo_key:
+        raise HTTPException(400, "Пустой пост")
+
+
+@app.get("/api/admin-posts")
+def posts_list(admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    s = get_settings(db)
+    return {"posts": [_post_dict(p) for p in db.scalars(select(ChannelPost).order_by(ChannelPost.id.desc()).limit(200))],
+            "channel": s.get("post_channel") or ""}
+
+
+@app.get("/api/admin-posts/photos/{pid}")
+def posts_photos(pid: int, admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    p = db.get(Product, pid) or _404()
+    return [{**o, "preview": _post_preview(o["key"])} for o in posts.product_photo_options(p)]
+
+
+@app.post("/api/admin-posts")
+async def posts_create(data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    p = ChannelPost(status="scheduled")
+    _post_fill(p, data, db, sent=False)
+    db.add(p)
+    db.commit()
+    if not p.send_at or p.send_at <= datetime.utcnow():
+        await posts.send(db, p, get_settings(db))
+    return _post_dict(p)
+
+
+@app.put("/api/admin-posts/{post_id}")
+async def posts_update(post_id: int, data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    p = db.get(ChannelPost, post_id) or _404()
+    sent = p.status == "sent"
+    _post_fill(p, data, db, sent=sent)
+    db.commit()
+    if sent:
+        r = await posts.edit(db, p, get_settings(db))
+        if not r["ok"]:
+            raise HTTPException(400, r["error"])
+    else:
+        p.status, p.error = "scheduled", ""
+        db.commit()
+        if not p.send_at or p.send_at <= datetime.utcnow():
+            await posts.send(db, p, get_settings(db))
+    return _post_dict(p)
+
+
+@app.delete("/api/admin-posts/{post_id}")
+async def posts_delete(post_id: int, from_channel: int = 0, admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    """Убрать пост из списка; с from_channel=1 — ещё и удалить его из канала."""
+    p = db.get(ChannelPost, post_id) or _404()
+    if from_channel and p.status == "sent" and p.message_id:
+        r = await tg.call("deleteMessage", chat_id=p.chat_id, message_id=p.message_id)
+        if not r.get("ok"):
+            raise HTTPException(400, "Не получилось удалить из канала: " + (r.get("description") or ""))
+    db.delete(p)
+    db.commit()
+    return {"ok": True}
+
+
+@app.post("/api/admin-posts/check")
+async def posts_check(admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    """Проверка канала: бот там админ и может публиковать?"""
+    chat = (get_settings(db).get("post_channel") or "").strip()
+    if not chat:
+        return {"ok": False, "text": "Канал не указан"}
+    c = await tg.call("getChat", chat_id=chat)
+    if not c.get("ok"):
+        return {"ok": False, "text": "Бот не видит канал — добавьте его в канал админом. (" + (c.get("description") or "") + ")"}
+    me = await tg.call("getMe")
+    m = await tg.call("getChatMember", chat_id=chat, user_id=me.get("result", {}).get("id"))
+    st = m.get("result", {})
+    title = c["result"].get("title", chat)
+    if st.get("status") != "administrator" or not st.get("can_post_messages", True):
+        return {"ok": False, "text": f"«{title}»: бот не админ или нет права публиковать"}
+    return {"ok": True, "text": f"«{title}» — бот может публиковать ✓"}
 
 
 @app.post("/api/admin-bot/setup")

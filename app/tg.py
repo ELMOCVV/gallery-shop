@@ -67,6 +67,19 @@ async def call(method: str, **params) -> dict:
         return {"ok": False, "description": str(e)}
 
 
+async def call_file(method: str, field: str, data: bytes, filename: str, **params) -> dict:
+    """Метод с файлом (sendPhoto и т.п.): файл уходит в Telegram напрямую с сервера."""
+    if not BOT_TOKEN:
+        return {"ok": False, "description": "BOT_TOKEN не задан"}
+    form = {k: (json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else str(v)) for k, v in params.items() if v is not None}
+    try:
+        async with httpx.AsyncClient(timeout=60) as c:
+            r = await c.post(f"{API}/{method}", data=form, files={field: (filename, data)})
+            return r.json()
+    except Exception as e:
+        return {"ok": False, "description": str(e)}
+
+
 async def bot_username() -> str:
     global _bot_username
     if not _bot_username:

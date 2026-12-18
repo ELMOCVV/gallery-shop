@@ -199,3 +199,22 @@ class AnDaily(Base):
     views: Mapped[int] = mapped_column(Integer, default=0)
     carts: Mapped[int] = mapped_column(Integer, default=0)
     orders: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ChannelPost(Base):
+    """Пост в канал от имени бота: фото, текст, кнопки. Можно запланировать и потом поправить."""
+    __tablename__ = "channel_posts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    product_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    photo_key: Mapped[str] = mapped_column(String(300), default="")   # ключ в хранилище; пусто — пост без фото
+    text: Mapped[str] = mapped_column(Text, default="")               # **жирный** превращается в жирный
+    buttons: Mapped[list] = mapped_column(JSON, default=list)         # [{kind: product|app|manager|link, text, url?}]
+    pin: Mapped[bool] = mapped_column(Boolean, default=False)
+    # scheduled — ждёт времени; sent — в канале; error — не ушёл (текст ошибки в error)
+    status: Mapped[str] = mapped_column(String(12), default="scheduled")
+    send_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)   # UTC
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    chat_id: Mapped[str] = mapped_column(String(64), default="")
+    message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str] = mapped_column(Text, default="")

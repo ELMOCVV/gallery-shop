@@ -284,10 +284,177 @@
         <td>${hitCell(p)}</td>
         <td>${(p.badges || []).filter(b => b !== 'Новинка').map(b => `<span class="pill">${esc(b)}</span>`).join('')}</td>
         <td class="act"><button class="btn sm sec" data-edit="${p.id}">Изменить</button>
+          <button class="btn sm sec" data-ppost="${p.id}" title="Пост в канал">📢</button>
           <button class="btn sm ${p.is_active ? 'sec' : ''}" data-pvis="${p.id}">${p.is_active ? 'Скрыть' : 'Показать'}</button>
           <button class="btn danger" data-del="products:${p.id}" data-confirm="Удалить товар «${esc(p.title)}»?">Удалить</button></td></tr>`;
   }
   const typeName = id => (D.types.find(t => t.id === id) || {}).name || '—';
+  // ===== Посты в канал: бот публикует фото + текст + кнопки, сразу или по расписанию =====
+  let POSTS = null, POST_CH = '';
+  const ST_POST = { scheduled: 'Запланирован', sent: 'Опубликован', error: 'Ошибка' };
+  const fmtLocal = iso => iso ? new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  SECTIONS.posts = () => `<div class="head"><h2>Посты в канал</h2><button class="btn" id="postNew">+ Новый пост</button></div>
+    <p class="muted" style="margin-top:-8px">Бот публикует пост от имени канала: фото, текст и кнопки под ним («Открыть в галерее», «Написать менеджеру»).
+      Кнопки ведут сразу в витрину, без чата с ботом. Пост о конкретной картине — кнопка <b>📢</b> в «Товарах».</p>
+    <div class="pc-ch"><label>Канал для постов <input id="postCh" placeholder="@woopiksegallery или -100…" value="${esc(POST_CH)}"></label>
+      <button class="btn sec" id="postChSave">Сохранить</button><button class="btn sec" id="postChCheck">Проверить</button><span id="postChRes" class="muted"></span></div>
+    <div id="postList">${POSTS ? postsHtml() : '<p class="muted">Загрузка…</p>'}</div>`;
+  function postsHtml() {
+    if (!POSTS.length) return '<p class="muted">Постов пока нет.</p>';
+    return `<div class="pl">${POSTS.map(p => `<div class="pli">
+      ${p.preview ? `<img src="${p.preview}">` : '<div class="pli-np">Aa</div>'}
+      <div class="pli-t"><b>${esc((p.text || '').replace(/\*\*|__/g, '').split('\n')[0].slice(0, 80) || 'Без текста')}</b>
+        <span class="pill ${p.status === 'error' ? 'off' : ''}">${ST_POST[p.status] || p.status}${p.status === 'scheduled' && p.send_at ? ' на ' + fmtLocal(p.send_at) : p.status === 'sent' ? ' ' + fmtLocal(p.sent_at) : ''}</span>
+        ${p.pin ? '<span class="pill">📌 закреплён</span>' : ''}${p.status === 'error' ? `<div class="err">${esc(p.error)}</div>` : ''}</div>
+      <div class="pli-a"><button class="btn sm sec" data-pedit="${p.id}">${p.status === 'sent' ? 'Править' : 'Изменить'}</button>
+        <button class="btn sm danger" data-pdel="${p.id}">Удалить</button></div></div>`).join('')}</div>`;
+  }
+  async function loadPosts() {
+    try { const r = await api('GET', '/api/admin-posts'); POSTS = r.posts; POST_CH = r.channel; } catch (e) { POSTS = []; }
+    if (section === 'posts') render();
+  }
+  afterRender.posts = () => {
+    if (!POSTS) { loadPosts(); return; }
+    $('postNew').onclick = () => postEditor(null, null);
+    $('postChSave').onclick = async () => {
+      try { await api('PUT', '/api/admin-settings', { post_channel: $('postCh').value.trim() }); POST_CH = $('postCh').value.trim(); toast('Канал сохранён'); } catch (e) { fail(e); }
+    };
+    $('postChCheck').onclick = async () => {
+      $('postChRes').textContent = 'Проверяю…';
+      try { const r = await api('POST', '/api/admin-posts/check'); $('postChRes').textContent = r.text; $('postChRes').className = r.ok ? 'ok' : 'err'; } catch (e) { fail(e); }
+    };
+    $('main').querySelectorAll('[data-pedit]').forEach(b => b.onclick = () => postEditor(POSTS.find(p => p.id === +b.dataset.pedit), null));
+    $('main').querySelectorAll('[data-pdel]').forEach(b => b.onclick = async () => {
+      const p = POSTS.find(x => x.id === +b.dataset.pdel); if (!p) return;
+      let from = 0;
+      if (p.status === 'sent') {
+        if (!await ask('Удалить пост и из канала тоже? Вернуть его будет нельзя.', { ok: 'Удалить из канала', danger: true })) return;
+        from = 1;
+      } else if (!await ask('Удалить этот пост? Он не выйдет.', { ok: 'Удалить', danger: true })) return;
+      try { await api('DELETE', `/api/admin-posts/${p.id}?from_channel=${from}`); POSTS = POSTS.filter(x => x.id !== p.id); render(); toast('Пост удалён'); } catch (e) { fail(e); }
+    });
+  };
+  // текст поста о картине — по шаблону постов канала; цены считаются из вариантов товара
+  function postTemplate(p) {
+    const t = D.types.find(t => t.id === p.type_id), poster = baseOfType(p.type_id) === 'poster';
+    const lines = [`**${p.title}**${poster ? ' [POSTER]' : ''}`, ''];
+    if (p.description) lines.push(p.description.trim(), '');
+    else if (poster) lines.push('• Деревянная рама (чёрная или белая), на задней панели — крепления для подвешивания',
+      '• Качественная печать с чёткой детализацией на плотной бумаге', '• Оргстекло (акрил)', '');
+    if (t) {
+      const combos = Shop.combos(t, p), by = {};
+      const opt = t.options.find(o => /разм/i.test(o.name)) && poster ? t.options.find(o => /разм/i.test(o.name)) : t.options.find(o => /верс/i.test(o.name)) || t.options.find(o => /разм/i.test(o.name));
+      if (opt) {
+        combos.forEach(c => { const v = opt.values.find(v => v.id === c.sel[opt.id]); if (v) by[v.name] = Math.min(by[v.name] || 1e9, c.price); });
+        const parts = Object.entries(by).map(([n, pr]) => `${n.replace(/\s*см$/i, '')} — ${poster ? '' : 'от '}${pr} грн`);
+        if (parts.length) lines.push(`**${poster ? 'Размеры' : 'Цены'}:** ${parts.join(' · ')}`);
+      }
+    }
+    return lines.join('\n').trim();
+  }
+  const PB_DEF = { product: '🖼 Открыть в галерее', app: '🛍 Вся галерея', manager: '💬 Написать менеджеру' };
+  async function postEditor(post, product) {
+    const sent = post && post.status === 'sent';
+    const pid = post ? post.product_id : product && product.id;
+    const prod = pid && D.products.find(x => x.id === pid);
+    const S = {
+      text: post ? post.text : prod ? postTemplate(prod) : '',
+      photo: post ? post.photo_key : '', preview: post ? post.preview : null, pin: post ? post.pin : false,
+      when: post && post.status === 'scheduled' && post.send_at ? 'later' : 'now',
+      at: post && post.send_at ? new Date(new Date(post.send_at).getTime() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '',
+      buttons: post ? post.buttons.map(b => ({ ...b, on: true })) : [
+        ...(prod ? [{ kind: 'product', text: PB_DEF.product, on: true }] : []),
+        { kind: 'app', text: PB_DEF.app, on: !prod }, { kind: 'manager', text: PB_DEF.manager, on: true }],
+    };
+    if (post) for (const k of Object.keys(PB_DEF)) if ((k !== 'product' || prod) && !S.buttons.some(b => b.kind === k)) S.buttons.push({ kind: k, text: PB_DEF[k], on: false });
+    let photos = [];
+    if (prod && !sent) { try { photos = await api('GET', '/api/admin-posts/photos/' + prod.id); } catch (e) { } }
+    if (!post && photos.length) { S.photo = photos[0].key; S.preview = photos[0].preview; }
+    const drawBtns = () => {
+      $('peBtns').innerHTML = S.buttons.map((b, i) => `<div class="pe-b">
+        <label class="chk"><input type="checkbox" data-bon="${i}" ${b.on ? 'checked' : ''}></label>
+        <span class="pe-k">${{ product: 'Эта картина', app: 'Вся витрина', manager: 'Менеджер', link: 'Ссылка' }[b.kind] || ''}</span>
+        <input data-btx="${i}" value="${esc(b.text)}" placeholder="Текст кнопки">
+        ${b.kind === 'link' ? `<input data-burl="${i}" value="${esc(b.url || '')}" placeholder="https://…">` : ''}
+        ${b.kind === 'link' ? `<button class="btn sm sec" data-bx="${i}">✕</button>` : ''}</div>`).join('');
+    };
+    const drawPv = () => {
+      const lim = S.photo ? 1024 : 4096, n = S.text.replace(/\*\*|__/g, '').length;
+      const html = esc(S.text).replace(/\*\*(.+?)\*\*/gs, '<b>$1</b>').replace(/__(.+?)__/gs, '<i>$1</i>');
+      $('peCnt').textContent = `${n} / ${lim}`; $('peCnt').className = n > lim ? 'err' : 'muted';
+      $('pePv').innerHTML = `<div class="tg-post">${S.preview ? `<img src="${S.preview}">` : ''}<div class="tg-tx">${html || '<span class="muted">Текст поста…</span>'}</div></div>
+        <div class="tg-kb">${S.buttons.filter(b => b.on && b.text.trim()).map(b => `<div>${esc(b.text)} ↗</div>`).join('')}</div>`;
+      $('peGo').textContent = sent ? 'Сохранить изменения в канале' : S.when === 'later' ? 'Запланировать' : 'Опубликовать сейчас';
+    };
+    const draw = () => { drawBtns(); drawPv(); };
+    openModal(`<h3>${sent ? 'Правка поста в канале' : post ? 'Пост' : prod ? 'Пост о картине: ' + esc(prod.title) : 'Новый пост'}</h3>
+      <div class="pe">
+        <div class="pe-f">
+          ${sent ? '<p class="muted">У вышедшего поста можно поменять текст и кнопки. Фото останется прежним.</p>' : `<label>Фото
+            <select id="pePh">${photos.map(o => `<option value="${esc(o.key)}">${esc(o.label)}</option>`).join('')}
+              ${S.photo && !photos.some(o => o.key === S.photo) ? `<option value="${esc(S.photo)}">Своё фото</option>` : ''}
+              <option value="">Без фото</option><option value="__up">Загрузить своё фото…</option></select>
+            <input type="file" id="peFile" accept="image/*" hidden></label>`}
+          <label>Текст <span id="peCnt" class="muted"></span>
+            <textarea id="peTx" rows="11">${esc(S.text)}</textarea></label>
+          <p class="muted hint">**так** — жирный, __так__ — курсив</p>
+          <div class="pe-h">Кнопки под постом</div><div id="peBtns"></div>
+          <button class="btn sm sec" id="peAdd">+ Своя кнопка-ссылка</button>
+          <label class="chk" style="margin-top:12px"><input type="checkbox" id="pePin" ${S.pin ? 'checked' : ''}> Закрепить в канале</label>
+          ${sent ? '' : `<div class="pe-when"><label class="chk"><input type="radio" name="peW" value="now" ${S.when === 'now' ? 'checked' : ''}> Сейчас</label>
+            <label class="chk"><input type="radio" name="peW" value="later" ${S.when === 'later' ? 'checked' : ''}> Запланировать</label>
+            <input type="datetime-local" id="peAt" value="${S.at}" ${S.when === 'later' ? '' : 'hidden'}></div>`}
+        </div>
+        <div class="pe-v"><div class="pe-h">Так увидят в канале</div><div id="pePv"></div></div>
+      </div>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" id="peX">Отмена</button><button class="btn" id="peGo"></button></div>`);
+    if (!sent) { const sel = $('pePh'); sel.value = S.photo; }
+    draw();
+    $('peTx').oninput = e => { S.text = e.target.value; drawPv(); };
+    $('peBtns').oninput = e => {
+      const t = e.target;
+      if (t.dataset.btx) S.buttons[+t.dataset.btx].text = t.value;
+      if (t.dataset.burl) S.buttons[+t.dataset.burl].url = t.value;
+      if (t.dataset.bon) S.buttons[+t.dataset.bon].on = t.checked;
+      drawPv();   // поля кнопок не перерисовываем — курсор остаётся на месте
+    };
+    $('peBtns').onclick = e => { const x = e.target.closest('[data-bx]'); if (x) { S.buttons.splice(+x.dataset.bx, 1); draw(); } };
+    $('peAdd').onclick = () => { S.buttons.push({ kind: 'link', text: '', url: '', on: true }); draw(); };
+    $('pePin').onchange = e => S.pin = e.target.checked;
+    if (!sent) {
+      $('pePh').onchange = e => {
+        if (e.target.value === '__up') { e.target.value = S.photo; $('peFile').click(); return; }
+        S.photo = e.target.value; const o = photos.find(o => o.key === S.photo); S.preview = S.photo ? (o ? o.preview : S.preview) : null; drawPv();
+      };
+      $('peFile').onchange = async e => {
+        const f = e.target.files[0]; if (!f) return;
+        try { const r = await upload('photo', f); S.photo = r.key; S.preview = '/media/' + r.key;
+          const sel = $('pePh'); let o = [...sel.options].find(o => o.value === r.key);
+          if (!o) { o = new Option('Своё фото', r.key); sel.insertBefore(o, sel.firstChild); } sel.value = r.key; drawPv(); } catch (er) { fail(er); }
+      };
+      document.querySelectorAll('[name=peW]').forEach(r => r.onchange = () => { S.when = r.value; $('peAt').hidden = S.when !== 'later'; drawPv(); });
+      $('peAt').oninput = e => S.at = e.target.value;
+    }
+    $('peX').onclick = closeModal;
+    $('peGo').onclick = async () => {
+      const body = { text: S.text, pin: S.pin, buttons: S.buttons.filter(b => b.on).map(({ kind, text, url }) => ({ kind, text, url })) };
+      if (!sent) {
+        body.photo_key = S.photo; body.product_id = pid || null;
+        if (S.when === 'later') {
+          if (!S.at) return toast('Выберите дату и время');
+          const d = new Date(S.at); if (d < new Date()) return toast('Это время уже прошло');
+          body.send_at = d.toISOString();
+        } else body.send_at = null;
+      }
+      $('peGo').disabled = true;
+      try {
+        const r = post ? await api('PUT', '/api/admin-posts/' + post.id, body) : await api('POST', '/api/admin-posts', body);
+        closeModal();
+        toast(r.status === 'error' ? 'Не вышло: ' + r.error : sent ? 'Пост в канале обновлён' : r.status === 'sent' ? 'Опубликовано в канале ✓' : 'Запланировано на ' + fmtLocal(r.send_at));
+        POSTS = null; if (section === 'posts') render(); else loadPosts();
+      } catch (e) { $('peGo').disabled = false; fail(e); }
+    };
+  }
   // постер: какую рамку показывать на превью (чёрная / белая) — выбирается прямо в списке
   function prevFrameSel(p) {
     if (baseOfType(p.type_id) !== 'poster') return '';
@@ -339,6 +506,7 @@
     $('pSearch').oninput = e => { productFilter = e.target.value; const pos = e.target.selectionStart; render(); $('pSearch').focus(); $('pSearch').setSelectionRange(pos, pos); };
     $('pAdd').onclick = () => editProduct(null);
     bindHits();
+    $('main').querySelectorAll('[data-ppost]').forEach(b => b.onclick = () => postEditor(null, D.products.find(x => x.id === +b.dataset.ppost)));
     $('main').querySelectorAll('[data-pframe]').forEach(sel => sel.onchange = async () => {
       const p = D.products.find(x => x.id === +sel.dataset.pframe); if (!p) return;
       try { await api('PUT', '/api/admin/products/' + p.id, { pref_values: [+sel.value] }); p.pref_values = [+sel.value]; toast('На превью — ' + sel.selectedOptions[0].text.toLowerCase() + ' рамка'); } catch (e) { fail(e); }
