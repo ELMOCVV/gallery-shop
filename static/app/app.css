@@ -887,8 +887,12 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 .otile .cnt { top: 10px; right: 10px; min-width: 30px; height: 30px; font-size: 12px; }
 .face.back.swap > * { animation: cuFade .32s ease both; }
 /* «Другое» без тяжёлых фильтров: крошечный холст растянут — выглядит размытым */
-.tile.other .ob { inset: 0; width: 100%; height: 100%; filter: none; transform: scale(1.15); display: block; }
-.tile.other .og { background: linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,.05) 45%, rgba(0,0,0,.30)); }
+.tile.other .ob { inset: 0; width: 100%; height: 100%; filter: none; transform: none; display: block; }
+.tile.other .og { background: linear-gradient(160deg, rgba(255,255,255,.18), rgba(255,255,255,.05) 45%, rgba(0,0,0,.30));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28); }   /* одна рамка (у самой плитки), без второй светлой обводки */
+/* iPhone: скругление плитки обрезает фон ровно, без светлых углов */
+.tile.other { isolation: isolate; -webkit-mask-image: -webkit-radial-gradient(white, black); }
+.op-h h1 { grid-row: span 2; }
 .flip.sheetup { z-index: 50; }
 /* блеск плиток: двигаем отдельный слой (видеокарта), а не фон — телефон не перерисовывает плитку каждый кадр */
 .tile .gl { background: radial-gradient(ellipse 90% 55% at 20% -10%, rgba(255,255,255,.30), rgba(255,255,255,0) 60%); animation: none; overflow: hidden; }

@@ -295,10 +295,12 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
   // фон «Другое»: 4 обложки в крошечный холст 24×24 — растянутый, он сам выглядит размытым, а телефону ничего не стоит
   async function otherBg(pics) {
     const cv = $('bento').querySelector('.tile.other .ob'); if (!cv) return;
-    const imgs = await Promise.all(pics.map(u => Mockup.loadImage(u)));
+    let imgs = (await Promise.all(pics.map(u => Mockup.loadImage(u)))).filter(Boolean);
+    if (!imgs.length) return;
+    while (imgs.length < 4) imgs = imgs.concat(imgs);   // меньше 4 обложек — повторяем, чтобы не было пустых (светлых) углов
     // сначала 4 обложки в 8×8, потом мягко растягиваем в 64×64 — получается ровное размытие без «квадратиков»
     const t = document.createElement('canvas'); t.width = t.height = 8; const tx = t.getContext('2d');
-    imgs.forEach((im, k) => { if (!im) return; const s = Math.min(im.width, im.height);
+    imgs.slice(0, 4).forEach((im, k) => { const s = Math.min(im.width, im.height);
       tx.drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, (k % 2) * 4, (k >> 1) * 4, 4, 4); });
     cv.width = cv.height = 64; const x = cv.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
     x.drawImage(t, 0, 0, 8, 8, -8, -8, 80, 80);
@@ -308,7 +310,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
     // от фильмов с большим числом картин — к меньшему
     const list = tops().filter(c => catProducts(c.id).length).sort((a, b) => catProducts(b.id).length - catProducts(a.id).length);
     return `<div class="op-h"><button class="cp-back press" data-cpback aria-label="Назад">${ICON_BACK}</button>
-        <h1>Все категории</h1><p>${list.length} ${plural(list.length, 'фильм и сериал', 'фильма и сериала', 'фильмов и сериалов')}</p></div>
+        <h1>Все категории</h1></div>
       <div class="ogrid">${list.map((c, i) => { const info = catInfo(c.id);
         return `<button class="otile press" data-ocat="${c.id}" style="--i:${Math.min(i, 12)}">${coverImg(info)}<div class="shade"></div>
           <div class="cnt">${catProducts(c.id).length}</div><div class="lb"><b>${esc(info.name)}</b></div></button>`; }).join('')}</div>`;
