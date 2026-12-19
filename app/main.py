@@ -1535,11 +1535,11 @@ async def on_post_button(db: Session, cq: dict):
 async def on_draft_text(db: Session, msg: dict) -> bool:
     """Админ прислал новый текст для черновика (после «✏️ Изменить текст»)."""
     chat = str(msg["chat"]["id"])
-    post = db.scalars(select(ChannelPost).where(ChannelPost.status.in_(("draft", "attach")), ChannelPost.wait_chat == chat)
+    post = db.scalars(select(ChannelPost).where(ChannelPost.status.in_(("draft", "attach", "sent")), ChannelPost.wait_chat == chat)
                       .order_by(ChannelPost.id.desc())).first()
     if not post:
         return False
-    if post.status == "attach":   # ищем картину по названию, которое прислал админ
+    if post.attached:   # ищем картину по названию, которое прислал админ
         found = posts.search_products(db, msg.get("text") or "")
         if not found:
             await tg.call("sendMessage", chat_id=chat, text="Не нашёл такую картину. Напишите иначе, например: Sopranos 23")
@@ -1548,7 +1548,7 @@ async def on_draft_text(db: Session, msg: dict) -> bool:
         db.commit()
         if len(found) == 1:
             await _att_set(db, post, found[0].id)
-            await tg.call("sendMessage", chat_id=chat, text=f"Картина: {found[0].title} ✓ — жмите «Добавить кнопки» в сообщении выше.")
+            await tg.call("sendMessage", chat_id=chat, text=f"Картина: {found[0].title} ✓ — выберите кнопки в сообщении выше.")
         else:
             await tg.call("sendMessage", chat_id=chat, text="Какая из них?", reply_markup={"inline_keyboard": [
                 [{"text": p.title + (" [постер]" if _is_poster(db, p) else ""), "callback_data": f"att:set:{post.id}:{p.id}"}] for p in found]})
@@ -1579,29 +1579,43 @@ def _att_text(db: Session, post: ChannelPost, note: str = "") -> str:
     who = f"🖼 Картина: {prod.title}{' [постер]' if _is_poster(db, prod) else ''}" if prod else "🖼 Картину в тексте не нашёл — кнопка поведёт на всю галерею"
     link = posts.post_link({"id": post.chat_id, "username": post.error or None}, post.message_id)
     body = f"📢 Новый пост в канале:\n«{snippet}»\n{link}\n\n{who}"
-    return body + (f"\n\n{note}" if note else "\n\nДобавить под ним кнопки?")
+    return body + (f"\n\n{note}" if note else "\n\nКакие кнопки поставить под постом?")
+
+
+# наборы кнопок под постом кента: код → какие кнопки
+ATT_SETS = {"pm": ("product", "manager"), "am": ("app", "manager"), "p": ("product",), "a": ("app",), "m": ("manager",)}
 
 
 def _att_kb(post: ChannelPost) -> dict:
-    return {"inline_keyboard": [
-        [{"text": "✅ Добавить кнопки", "callback_data": f"att:add:{post.id}"}],
-        [{"text": "🔍 Другая картина", "callback_data": f"att:pick:{post.id}"},
-         {"text": "🛍 Только «Галерея»", "callback_data": f"att:app:{post.id}"}],
-        [{"text": "✖ Без кнопок", "callback_data": f"att:no:{post.id}"}]]}
+    """Выбор набора кнопок. «Картина» — только если картина найдена."""
+    i, has = post.id, bool(post.product_id)
+    rows = []
+    if has:
+        rows.append([{"text": "🖼 Картина + 💬 Менеджер", "callback_data": f"att:p:{i}:pm"}])
+    rows.append([{"text": "🛍 Вся витрина + 💬 Менеджер", "callback_data": f"att:p:{i}:am"}])
+    rows.append(([{"text": "🖼 Только картина", "callback_data": f"att:p:{i}:p"}] if has else [])
+                + [{"text": "🛍 Только витрина", "callback_data": f"att:p:{i}:a"}])
+    rows.append([{"text": "💬 Только менеджер", "callback_data": f"att:p:{i}:m"}])
+    rows.append([{"text": "🔍 Другая картина", "callback_data": f"att:pick:{i}"},
+                 {"text": "✖ Без кнопок", "callback_data": f"att:no:{i}"}])
+    return {"inline_keyboard": rows}
 
 
-async def _att_refresh(db: Session, post: ChannelPost, note: str = ""):
+def _att_done_kb(post: ChannelPost) -> dict:
+    return {"inline_keyboard": [[{"text": "🔁 Поменять кнопки", "callback_data": f"att:chg:{post.id}"}]]}
+
+
+async def _att_refresh(db: Session, post: ChannelPost, note: str = "", kb: dict | None = None):
     for chat, mid in post.previews or []:
         await tg.call("editMessageText", chat_id=chat, message_id=mid, text=_att_text(db, post, note),
-                      link_preview_options={"is_disabled": True}, reply_markup={"inline_keyboard": []} if note else _att_kb(post))
+                      link_preview_options={"is_disabled": True},
+                      reply_markup=kb if kb is not None else ({"inline_keyboard": []} if note else _att_kb(post)))
 
 
 async def _att_set(db: Session, post: ChannelPost, pid: int | None):
     post.product_id = pid
-    post.buttons = [{"kind": "product" if pid else "app", "text": posts.DEFAULT_BTN["product" if pid else "app"]},
-                    {"kind": "manager", "text": posts.DEFAULT_BTN["manager"]}]
     db.commit()
-    await _att_refresh(db, post)
+    await _att_refresh(db, post, "", _att_kb(post))
 
 
 async def on_channel_post(db: Session, m: dict):
@@ -1642,40 +1656,55 @@ async def on_channel_post(db: Session, m: dict):
 
 
 async def on_attach_button(db: Session, cq: dict):
+    """Кнопки в личке под предложением: выбрать набор кнопок, другую картину, без кнопок; потом — «Поменять кнопки»."""
     frm = cq.get("from") or {}
-    m = re.fullmatch(r"att:(add|pick|app|no|set):(\d+)(?::(\d+))?", cq.get("data") or "")
+    m = re.fullmatch(r"att:(add|app|p|pick|no|set|chg):(\d+)(?::(\w+))?", cq.get("data") or "")
     admin = db.scalars(select(Admin).where(Admin.telegram_id == frm.get("id"))).first() if frm.get("id") else None
     ans = lambda t: tg.call("answerCallbackQuery", callback_query_id=cq.get("id"), text=t)
     if not m or not admin:
         return await ans("Нет доступа")
     act, post = m.group(1), db.get(ChannelPost, int(m.group(2)))
-    if not post or post.status != "attach":
-        return await ans("Уже решено")
+    if not post or not post.attached or post.status not in ("attach", "sent"):
+        return await ans("Этого поста уже нет")
     s = get_settings(db)
+    if act == "chg":   # кнопки уже стоят — показываем выбор заново
+        await _att_refresh(db, post, "", _att_kb(post))
+        return await ans("Выберите новые кнопки")
     if act == "set":
-        await _att_set(db, post, int(m.group(3)))
-        return await ans("Картина выбрана — жмите «Добавить кнопки»")
+        post.product_id = int(m.group(3))
+        db.commit()
+        await _att_refresh(db, post, "", _att_kb(post))
+        return await ans("Картина выбрана — выберите кнопки")
     if act == "pick":
         post.wait_chat = str(frm["id"])
         db.commit()
         await ans("Напишите название картины")
         return await tg.call("sendMessage", chat_id=frm["id"], text="🔍 Напишите название картины, например: Sopranos 23 или American Psycho 1")
     if act == "no":
-        await _att_refresh(db, post, "✖ Оставили без кнопок")
-        db.delete(post)
-        db.commit()
+        if post.status == "sent":   # убрать уже поставленные кнопки
+            post.buttons = []
+            await posts.attach_buttons(post, s)
+            await _att_refresh(db, post, "✖ Кнопки убраны", _att_done_kb(post))
+            db.commit()
+        else:
+            await _att_refresh(db, post, "✖ Оставили без кнопок")
+            db.delete(post)
+            db.commit()
         return await ans("Без кнопок")
-    if act == "app":
-        post.product_id = None
-        post.buttons = [{"kind": "app", "text": posts.DEFAULT_BTN["app"]}, {"kind": "manager", "text": posts.DEFAULT_BTN["manager"]}]
-        db.commit()
+    code = m.group(3) if act == "p" else ("am" if act == "app" else ("pm" if post.product_id else "am"))
+    kinds = ATT_SETS.get(code or "", ())
+    if "product" in kinds and not post.product_id:
+        return await ans("Картина не выбрана — нажмите «Другая картина»")
+    post.buttons = [{"kind": k, "text": posts.DEFAULT_BTN[k]} for k in kinds]
+    db.commit()
     r = await posts.attach_buttons(post, s)
-    if not r.get("ok"):
+    if not r.get("ok") and "not modified" not in (r.get("description") or ""):
         return await ans("Не получилось: " + (r.get("description") or "")[:150] + " — у бота есть право «Редактировать сообщения»?")
     post.status, post.wait_chat = "sent", ""
     db.commit()
-    await _att_refresh(db, post, "✅ Кнопки добавлены под пост")
-    await ans("✅ Кнопки добавлены")
+    names = {"product": "🖼 Картина", "app": "🛍 Витрина", "manager": "💬 Менеджер"}
+    await _att_refresh(db, post, "✅ Кнопки под постом: " + " + ".join(names[k] for k in kinds), _att_done_kb(post))
+    await ans("✅ Готово")
 
 
 @app.get("/api/admin-posts")
