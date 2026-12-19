@@ -413,3 +413,4 @@ details.adv { margin-top: 4px; } details.adv > summary { cursor: pointer; paddin
 .tg-kb { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
 .tg-kb div { background: rgba(24,37,51,.85); color: #e9eef3; text-align: center; padding: 8px; border-radius: 8px; font-size: 13.5px; font-weight: 600; }
 @media (max-width: 760px) { .pe { grid-template-columns: 1fr; } .pe-v { position: static; } .pc-ch input { width: 100%; } }
+.pc-auto { flex-direction: row !important; align-items: center; gap: 8px; width: 100%; color: var(--text, #222) !important; font-size: 13px !important; }

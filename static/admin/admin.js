@@ -291,13 +291,14 @@
   const typeName = id => (D.types.find(t => t.id === id) || {}).name || '—';
   // ===== Посты в канал: бот публикует фото + текст + кнопки, сразу или по расписанию =====
   let POSTS = null, POST_CH = '';
-  const ST_POST = { scheduled: 'Запланирован', sent: 'Опубликован', error: 'Ошибка' };
+  const ST_POST = { draft: 'Черновик в боте', scheduled: 'Запланирован', sent: 'Опубликован', error: 'Ошибка' };
   const fmtLocal = iso => iso ? new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   SECTIONS.posts = () => `<div class="head"><h2>Посты в канал</h2><button class="btn" id="postNew">+ Новый пост</button></div>
     <p class="muted" style="margin-top:-8px">Бот публикует пост от имени канала: фото, текст и кнопки под ним («Открыть в галерее», «Написать менеджеру»).
       Кнопки ведут сразу в витрину, без чата с ботом. Пост о конкретной картине — кнопка <b>📢</b> в «Товарах».</p>
     <div class="pc-ch"><label>Канал для постов <input id="postCh" placeholder="@woopiksegallery или -100…" value="${esc(POST_CH)}"></label>
-      <button class="btn sec" id="postChSave">Сохранить</button><button class="btn sec" id="postChCheck">Проверить</button><span id="postChRes" class="muted"></span></div>
+      <button class="btn sec" id="postChSave">Сохранить</button><button class="btn sec" id="postChCheck">Проверить</button><span id="postChRes" class="muted"></span>
+      <label class="chk pc-auto"><input type="checkbox" id="postAuto" ${D.settings.auto_draft !== false ? 'checked' : ''}> Новая картина → сразу черновик поста в бота</label></div>
     <div id="postList">${POSTS ? postsHtml() : '<p class="muted">Загрузка…</p>'}</div>`;
   function postsHtml() {
     if (!POSTS.length) return '<p class="muted">Постов пока нет.</p>';
@@ -318,6 +319,9 @@
     $('postNew').onclick = () => postEditor(null, null);
     $('postChSave').onclick = async () => {
       try { await api('PUT', '/api/admin-settings', { post_channel: $('postCh').value.trim() }); POST_CH = $('postCh').value.trim(); toast('Канал сохранён'); } catch (e) { fail(e); }
+    };
+    $('postAuto').onchange = async e => {
+      try { await api('PUT', '/api/admin-settings', { auto_draft: e.target.checked }); D.settings.auto_draft = e.target.checked; toast(e.target.checked ? 'Черновики о новых картинах включены' : 'Черновики о новых картинах выключены'); } catch (er) { fail(er); }
     };
     $('postChCheck').onclick = async () => {
       $('postChRes').textContent = 'Проверяю…';
@@ -352,6 +356,15 @@
     }
     return lines.join('\n').trim();
   }
+  async function draftForProduct(pid) {
+    const prod = D.products.find(x => x.id === pid); if (!prod) return;
+    try {
+      const r = await api('POST', '/api/admin-posts', { product_id: pid, draft: true, text: postTemplate(prod),
+        buttons: [{ kind: 'product', text: PB_DEF.product }, { kind: 'manager', text: PB_DEF.manager }] });
+      POSTS = null;
+      toast(r.status === 'draft' && !r.error ? '📢 Черновик поста отправлен в бота — проверьте и опубликуйте' : 'Черновик не ушёл в бота: ' + (r.error || ''));
+    } catch (e) { /* не мешаем сохранению товара */ }
+  }
   const PB_DEF = { product: '🖼 Открыть в галерее', app: '🛍 Вся галерея', manager: '💬 Написать менеджеру' };
   async function postEditor(post, product) {
     const sent = post && post.status === 'sent';
@@ -360,7 +373,7 @@
     const S = {
       text: post ? post.text : prod ? postTemplate(prod) : '',
       photo: post ? post.photo_key : '', preview: post ? post.preview : null, pin: post ? post.pin : false,
-      when: post && post.status === 'scheduled' && post.send_at ? 'later' : 'now',
+      when: post && post.status === 'draft' ? 'draft' : post && post.status === 'scheduled' && post.send_at ? 'later' : 'now',
       at: post && post.send_at ? new Date(new Date(post.send_at).getTime() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : '',
       buttons: post ? post.buttons.map(b => ({ ...b, on: true })) : [
         ...(prod ? [{ kind: 'product', text: PB_DEF.product, on: true }] : []),
@@ -384,7 +397,7 @@
       $('peCnt').textContent = `${n} / ${lim}`; $('peCnt').className = n > lim ? 'err' : 'muted';
       $('pePv').innerHTML = `<div class="tg-post">${S.preview ? `<img src="${S.preview}">` : ''}<div class="tg-tx">${html || '<span class="muted">Текст поста…</span>'}</div></div>
         <div class="tg-kb">${S.buttons.filter(b => b.on && b.text.trim()).map(b => `<div>${esc(b.text)} ↗</div>`).join('')}</div>`;
-      $('peGo').textContent = sent ? 'Сохранить изменения в канале' : S.when === 'later' ? 'Запланировать' : 'Опубликовать сейчас';
+      $('peGo').textContent = sent ? 'Сохранить изменения в канале' : S.when === 'later' ? 'Запланировать' : S.when === 'draft' ? (post && post.status === 'draft' ? 'Обновить черновик в боте' : 'Отправить черновик в бота') : 'Опубликовать сейчас';
     };
     const draw = () => { drawBtns(); drawPv(); };
     openModal(`<h3>${sent ? 'Правка поста в канале' : post ? 'Пост' : prod ? 'Пост о картине: ' + esc(prod.title) : 'Новый пост'}</h3>
@@ -403,6 +416,7 @@
           <label class="chk" style="margin-top:12px"><input type="checkbox" id="pePin" ${S.pin ? 'checked' : ''}> Закрепить в канале</label>
           ${sent ? '' : `<div class="pe-when"><label class="chk"><input type="radio" name="peW" value="now" ${S.when === 'now' ? 'checked' : ''}> Сейчас</label>
             <label class="chk"><input type="radio" name="peW" value="later" ${S.when === 'later' ? 'checked' : ''}> Запланировать</label>
+            <label class="chk"><input type="radio" name="peW" value="draft" ${S.when === 'draft' ? 'checked' : ''}> Черновик в бота</label>
             <input type="datetime-local" id="peAt" value="${S.at}" ${S.when === 'later' ? '' : 'hidden'}></div>`}
         </div>
         <div class="pe-v"><div class="pe-h">Так увидят в канале</div><div id="pePv"></div></div>
@@ -440,7 +454,8 @@
       const body = { text: S.text, pin: S.pin, buttons: S.buttons.filter(b => b.on).map(({ kind, text, url }) => ({ kind, text, url })) };
       if (!sent) {
         body.photo_key = S.photo; body.product_id = pid || null;
-        if (S.when === 'later') {
+        if (S.when === 'draft') body.draft = true;
+        else if (S.when === 'later') {
           if (!S.at) return toast('Выберите дату и время');
           const d = new Date(S.at); if (d < new Date()) return toast('Это время уже прошло');
           body.send_at = d.toISOString();
@@ -450,7 +465,8 @@
       try {
         const r = post ? await api('PUT', '/api/admin-posts/' + post.id, body) : await api('POST', '/api/admin-posts', body);
         closeModal();
-        toast(r.status === 'error' ? 'Не вышло: ' + r.error : sent ? 'Пост в канале обновлён' : r.status === 'sent' ? 'Опубликовано в канале ✓' : 'Запланировано на ' + fmtLocal(r.send_at));
+        toast(r.status === 'error' ? 'Не вышло: ' + r.error : sent ? 'Пост в канале обновлён' : r.status === 'sent' ? 'Опубликовано в канале ✓'
+          : r.status === 'draft' ? (r.error ? 'Черновик не ушёл: ' + r.error : '📢 Черновик в боте — опубликовать можно прямо из Telegram') : 'Запланировано на ' + fmtLocal(r.send_at));
         POSTS = null; if (section === 'posts') render(); else loadPosts();
       } catch (e) { $('peGo').disabled = false; fail(e); }
     };
@@ -900,8 +916,10 @@
     };
     try {
       $('peSave').disabled = true;
-      if (E.id) await api('PUT', '/api/admin/products/' + E.id, body); else await api('POST', '/api/admin/products', body);
+      const res = E.id ? await api('PUT', '/api/admin/products/' + E.id, body) : await api('POST', '/api/admin/products', body);
       closeModal(); toast('Товар сохранён'); await reload();
+      // новая картина — сразу черновик поста в бота: кент проверит и опубликует прямо из Telegram
+      if (!E.id && res && res.id && body.is_active && D.settings.auto_draft !== false) draftForProduct(res.id);
     } catch (err) { fail(err); $('peSave').disabled = false; }
   }
 

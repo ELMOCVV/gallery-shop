@@ -218,3 +218,5 @@ class ChannelPost(Base):
     chat_id: Mapped[str] = mapped_column(String(64), default="")
     message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     error: Mapped[str] = mapped_column(Text, default="")
+    previews: Mapped[list] = mapped_column(JSON, default=list)       # черновик в личке админов: [[chat_id, message_id], …]
+    wait_chat: Mapped[str] = mapped_column(String(32), default="")    # админ, от которого ждём новый текст

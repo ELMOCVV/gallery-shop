@@ -127,3 +127,64 @@ def product_photo_options(p: Product) -> list[dict]:
         if ph.get("key"):
             out.append({"key": ph["key"], "label": f"Реальное фото {i + 1}"})
     return out
+
+
+# ---------- черновик в личке бота: «Опубликовать» / «Изменить текст» / «Удалить» ----------
+
+def _draft_kb(post: ChannelPost, url_kb: dict | None) -> dict:
+    rows = list((url_kb or {}).get("inline_keyboard", []))
+    rows.append([{"text": "✅ Опубликовать", "callback_data": f"post:pub:{post.id}"},
+                 {"text": "✏️ Изменить текст", "callback_data": f"post:edit:{post.id}"}])
+    rows.append([{"text": "🗑 Удалить черновик", "callback_data": f"post:del:{post.id}"}])
+    return {"inline_keyboard": rows}
+
+
+async def send_draft(db: Session, post: ChannelPost, settings: dict, admins: list) -> int:
+    """Черновик поста — каждому админу в личку бота. Возвращает, скольким ушло."""
+    kb = _draft_kb(post, await keyboard(post, settings))
+    body = to_html(post.text)
+    got = storage.get(post.photo_key) if post.photo_key else None
+    out = []
+    for a in admins:
+        if not a.telegram_id:
+            continue
+        head = {"chat_id": a.telegram_id, "parse_mode": "HTML", "reply_markup": kb}
+        if got:
+            r = await tg.call_file("sendPhoto", "photo", got[0], post.photo_key.rsplit("/", 1)[-1], caption=body, **head)
+        else:
+            r = await tg.call("sendMessage", text=body, link_preview_options={"is_disabled": True}, **head)
+        if r.get("ok"):
+            out.append([str(a.telegram_id), r["result"]["message_id"]])
+    post.status, post.previews, post.error = "draft", out, "" if out else "Бот не смог прислать черновик (админы нажали /start в боте?)"
+    db.commit()
+    return len(out)
+
+
+async def refresh_drafts(post: ChannelPost, settings: dict, note: str = ""):
+    """Обновить черновики у админов: новый текст/кнопки, или (note) — итог без кнопок управления."""
+    body = to_html(post.text) + (f"\n\n<b>{html.escape(note)}</b>" if note else "")
+    kb = {"inline_keyboard": []} if note else _draft_kb(post, await keyboard(post, settings))
+    for chat, mid in post.previews or []:
+        base = {"chat_id": chat, "message_id": mid, "parse_mode": "HTML", "reply_markup": kb}
+        if post.photo_key:
+            await tg.call("editMessageCaption", caption=body[:1024], **base)
+        else:
+            await tg.call("editMessageText", text=body, link_preview_options={"is_disabled": True}, **base)
+
+
+def entities_to_markup(text: str, entities: list | None) -> str:
+    """Текст из Telegram с жирным/курсивом → наша разметка **жирный**, __курсив__."""
+    if not entities:
+        return text
+    u16 = text.encode("utf-16-le")
+    marks = []
+    for e in entities:
+        m = {"bold": "**", "italic": "__"}.get(e.get("type"))
+        if m:
+            marks.append((e["offset"], e["offset"] + e["length"], m))
+    out, pos = [], 0
+    events = sorted([(a, m, 0) for a, b, m in marks] + [(b, m, 1) for a, b, m in marks], key=lambda x: (x[0], -x[2]))
+    for off, m, _ in events:
+        out.append(u16[pos * 2: off * 2].decode("utf-16-le")); out.append(m); pos = off
+    out.append(u16[pos * 2:].decode("utf-16-le"))
+    return "".join(out)

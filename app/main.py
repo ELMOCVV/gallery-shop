@@ -507,6 +507,7 @@ def migrate():
     from sqlalchemy import inspect, text
     new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5", "hit": "VARCHAR(10) DEFAULT 'auto'",
                              "tags": "TEXT DEFAULT ''", "pref_values": "JSON"},
+        "channel_posts": {"previews": "JSON", "wait_chat": "VARCHAR(32) DEFAULT ''"},
                 "admins": {"token_version": "INTEGER DEFAULT 0"},
                 "frames": {"slice_px": "INTEGER", "number": "INTEGER", "code": "VARCHAR(40) DEFAULT ''",
                            "is_active": "BOOLEAN DEFAULT TRUE"},
@@ -1058,13 +1059,20 @@ async def bot_webhook(secret: str, request: Request, db: Session = Depends(get_d
         raise HTTPException(403)
     upd = await request.json()
     if upd.get("callback_query"):
-        await on_order_button(db, upd["callback_query"])
+        cq = upd["callback_query"]
+        if (cq.get("data") or "").startswith("post:"):
+            await on_post_button(db, cq)
+        else:
+            await on_order_button(db, cq)
         return {"ok": True}
     if upd.get("business_connection") or upd.get("business_message"):
         await on_business_update(db, upd)
         return {"ok": True}
     msg = upd.get("message") or {}
     chat = msg.get("chat", {})
+    if chat.get("type") == "private" and (msg.get("text") or msg.get("caption")) and not (msg.get("text") or "").startswith("/"):
+        if await on_draft_text(db, msg):
+            return {"ok": True}
     if (msg.get("text") or "").startswith("/start") and chat.get("id"):
         find_admin(db, msg.get("from", {}))   # админ без id — привяжется при /start
         s = get_settings(db)
@@ -1481,6 +1489,63 @@ def _post_fill(p: ChannelPost, data: dict, db: Session, sent: bool):
         raise HTTPException(400, "Пустой пост")
 
 
+def _draft_admins(db: Session) -> list:
+    return [a for a in db.scalars(select(Admin).where(Admin.notify.is_(True))) if a.telegram_id]
+
+
+async def on_post_button(db: Session, cq: dict):
+    """Кнопки под черновиком в личке бота."""
+    frm = cq.get("from") or {}
+    m = re.fullmatch(r"post:(pub|edit|del):(\d+)", cq.get("data") or "")
+    admin = db.scalars(select(Admin).where(Admin.telegram_id == frm.get("id"))).first() if frm.get("id") else None
+    ans = lambda t: tg.call("answerCallbackQuery", callback_query_id=cq.get("id"), text=t)
+    if not m or not admin:
+        return await ans("Нет доступа")
+    act, post = m.group(1), db.get(ChannelPost, int(m.group(2)))
+    if not post or post.status != "draft":
+        return await ans("Этот черновик уже опубликован или удалён")
+    s = get_settings(db)
+    if act == "pub":
+        ok = await posts.send(db, post, s)
+        await ans("✅ Опубликовано в канале" if ok else "Не вышло: " + post.error[:150])
+        if ok:
+            await posts.refresh_drafts(post, s, "✅ Опубликовано в канале")
+        else:
+            post.status = "draft"
+            db.commit()
+    elif act == "edit":
+        post.wait_chat = str(frm["id"])
+        db.commit()
+        await ans("Жду новый текст")
+        await tg.call("sendMessage", chat_id=frm["id"],
+                      text="✏️ Пришлите новый текст поста одним сообщением — заменю им текст черновика.\n"
+                           "Жирный и курсив сохранятся. Фото и кнопки останутся прежними.")
+    else:
+        await posts.refresh_drafts(post, s, "🗑 Черновик удалён")
+        db.delete(post)
+        db.commit()
+        await ans("Черновик удалён")
+
+
+async def on_draft_text(db: Session, msg: dict) -> bool:
+    """Админ прислал новый текст для черновика (после «✏️ Изменить текст»)."""
+    chat = str(msg["chat"]["id"])
+    post = db.scalars(select(ChannelPost).where(ChannelPost.status == "draft", ChannelPost.wait_chat == chat)
+                      .order_by(ChannelPost.id.desc())).first()
+    if not post:
+        return False
+    text = posts.entities_to_markup(msg.get("text") or msg.get("caption") or "", msg.get("entities") or msg.get("caption_entities"))
+    limit = posts.CAPTION_MAX if post.photo_key else posts.TEXT_MAX
+    if posts.visible_len(text) > limit:
+        await tg.call("sendMessage", chat_id=chat, text=f"Слишком длинно: {posts.visible_len(text)} символов, можно до {limit}. Сократите и пришлите ещё раз.")
+        return True
+    post.text, post.wait_chat = text, ""
+    db.commit()
+    await posts.refresh_drafts(post, get_settings(db))
+    await tg.call("sendMessage", chat_id=chat, text="✅ Текст черновика обновлён — проверьте выше и жмите «Опубликовать».")
+    return True
+
+
 @app.get("/api/admin-posts")
 def posts_list(admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
     s = get_settings(db)
@@ -1498,9 +1563,16 @@ def posts_photos(pid: int, admin: Admin = Depends(current_admin), db: Session = 
 async def posts_create(data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
     p = ChannelPost(status="scheduled")
     _post_fill(p, data, db, sent=False)
+    if data.get("draft") and not p.photo_key and p.product_id:   # черновик о новой картине — чистое фото по умолчанию
+        prod = db.get(Product, p.product_id)
+        opts = posts.product_photo_options(prod) if prod else []
+        p.photo_key = opts[0]["key"] if opts else ""
     db.add(p)
     db.commit()
-    if not p.send_at or p.send_at <= datetime.utcnow():
+    if data.get("draft"):
+        p.send_at = None
+        await posts.send_draft(db, p, get_settings(db), _draft_admins(db))
+    elif not p.send_at or p.send_at <= datetime.utcnow():
         await posts.send(db, p, get_settings(db))
     return _post_dict(p)
 
@@ -1508,9 +1580,24 @@ async def posts_create(data: dict = Body(...), admin: Admin = Depends(current_ad
 @app.put("/api/admin-posts/{post_id}")
 async def posts_update(post_id: int, data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
     p = db.get(ChannelPost, post_id) or _404()
-    sent = p.status == "sent"
+    sent, was_draft = p.status == "sent", p.status == "draft"
     _post_fill(p, data, db, sent=sent)
     db.commit()
+    if was_draft and data.get("draft"):   # остаётся черновиком — обновляем его у админов в боте
+        p.send_at = None
+        db.commit()
+        await posts.refresh_drafts(p, get_settings(db))
+        return _post_dict(p)
+    if was_draft:
+        s = get_settings(db)
+        p.status, p.error = "scheduled", ""
+        db.commit()
+        if not p.send_at or p.send_at <= datetime.utcnow():
+            if await posts.send(db, p, s):
+                await posts.refresh_drafts(p, s, "✅ Опубликовано в канале")
+        else:
+            await posts.refresh_drafts(p, s, "🕒 Запланировано из админки")
+        return _post_dict(p)
     if sent:
         r = await posts.edit(db, p, get_settings(db))
         if not r["ok"]:
@@ -1527,6 +1614,8 @@ async def posts_update(post_id: int, data: dict = Body(...), admin: Admin = Depe
 async def posts_delete(post_id: int, from_channel: int = 0, admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
     """Убрать пост из списка; с from_channel=1 — ещё и удалить его из канала."""
     p = db.get(ChannelPost, post_id) or _404()
+    if p.status == "draft":
+        await posts.refresh_drafts(p, get_settings(db), "🗑 Черновик удалён")
     if from_channel and p.status == "sent" and p.message_id:
         r = await tg.call("deleteMessage", chat_id=p.chat_id, message_id=p.message_id)
         if not r.get("ok"):
