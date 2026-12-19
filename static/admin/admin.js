@@ -291,7 +291,7 @@
   const typeName = id => (D.types.find(t => t.id === id) || {}).name || '—';
   // ===== Посты в канал: бот публикует фото + текст + кнопки, сразу или по расписанию =====
   let POSTS = null, POST_CH = '';
-  const ST_POST = { draft: 'Черновик в боте', scheduled: 'Запланирован', sent: 'Опубликован', error: 'Ошибка' };
+  const ST_POST = { attach: 'Ждёт кнопок (решение в боте)', draft: 'Черновик в боте', scheduled: 'Запланирован', sent: 'Опубликован', error: 'Ошибка' };
   const fmtLocal = iso => iso ? new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   SECTIONS.posts = () => `<div class="head"><h2>Посты в канал</h2><button class="btn" id="postNew">+ Новый пост</button></div>
     <p class="muted" style="margin-top:-8px">Бот публикует пост от имени канала: фото, текст и кнопки под ним («Открыть в галерее», «Написать менеджеру»).
@@ -403,13 +403,14 @@
     openModal(`<h3>${sent ? 'Правка поста в канале' : post ? 'Пост' : prod ? 'Пост о картине: ' + esc(prod.title) : 'Новый пост'}</h3>
       <div class="pe">
         <div class="pe-f">
-          ${sent ? '<p class="muted">У вышедшего поста можно поменять текст и кнопки. Фото останется прежним.</p>' : `<label>Фото
+          ${post && post.attached ? '<p class="muted">Это пост, который опубликовали вручную (с премиум-эмодзи). Здесь меняются только кнопки под ним — текст и эмодзи бот не трогает.</p>'
+            : sent ? '<p class="muted">У вышедшего поста можно поменять текст и кнопки. Фото останется прежним.</p>' : `<label>Фото
             <select id="pePh">${photos.map(o => `<option value="${esc(o.key)}">${esc(o.label)}</option>`).join('')}
               ${S.photo && !photos.some(o => o.key === S.photo) ? `<option value="${esc(S.photo)}">Своё фото</option>` : ''}
               <option value="">Без фото</option><option value="__up">Загрузить своё фото…</option></select>
             <input type="file" id="peFile" accept="image/*" hidden></label>`}
           <label>Текст <span id="peCnt" class="muted"></span>
-            <textarea id="peTx" rows="11">${esc(S.text)}</textarea></label>
+            <textarea id="peTx" rows="11" ${post && post.attached ? 'disabled' : ''}>${esc(S.text)}</textarea></label>
           <p class="muted hint">**так** — жирный, __так__ — курсив</p>
           <div class="pe-h">Кнопки под постом</div><div id="peBtns"></div>
           <button class="btn sm sec" id="peAdd">+ Своя кнопка-ссылка</button>

@@ -507,7 +507,7 @@ def migrate():
     from sqlalchemy import inspect, text
     new_cols = {"products": {"crop_x": "FLOAT DEFAULT 0.5", "crop_y": "FLOAT DEFAULT 0.5", "hit": "VARCHAR(10) DEFAULT 'auto'",
                              "tags": "TEXT DEFAULT ''", "pref_values": "JSON"},
-        "channel_posts": {"previews": "JSON", "wait_chat": "VARCHAR(32) DEFAULT ''"},
+        "channel_posts": {"previews": "JSON", "wait_chat": "VARCHAR(32) DEFAULT ''", "attached": "BOOLEAN DEFAULT FALSE"},
                 "admins": {"token_version": "INTEGER DEFAULT 0"},
                 "frames": {"slice_px": "INTEGER", "number": "INTEGER", "code": "VARCHAR(40) DEFAULT ''",
                            "is_active": "BOOLEAN DEFAULT TRUE"},
@@ -921,7 +921,7 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
             "url": f"https://t.me/{manager}?text={quote(message)}"}
 
 
-ALLOWED_UPDATES = ["message", "business_connection", "business_message", "callback_query"]
+ALLOWED_UPDATES = ["message", "business_connection", "business_message", "callback_query", "channel_post"]
 # pending — пришёл в бота, ждёт «В панель» / «Не добавлять»; skipped — решили не добавлять
 ORDER_STATUSES = ("draft", "pending", "skipped", "new", "paid", "ready", "shipped", "cancelled")
 
@@ -1062,8 +1062,13 @@ async def bot_webhook(secret: str, request: Request, db: Session = Depends(get_d
         cq = upd["callback_query"]
         if (cq.get("data") or "").startswith("post:"):
             await on_post_button(db, cq)
+        elif (cq.get("data") or "").startswith("att:"):
+            await on_attach_button(db, cq)
         else:
             await on_order_button(db, cq)
+        return {"ok": True}
+    if upd.get("channel_post"):
+        await on_channel_post(db, upd["channel_post"])
         return {"ok": True}
     if upd.get("business_connection") or upd.get("business_message"):
         await on_business_update(db, upd)
@@ -1530,10 +1535,24 @@ async def on_post_button(db: Session, cq: dict):
 async def on_draft_text(db: Session, msg: dict) -> bool:
     """Админ прислал новый текст для черновика (после «✏️ Изменить текст»)."""
     chat = str(msg["chat"]["id"])
-    post = db.scalars(select(ChannelPost).where(ChannelPost.status == "draft", ChannelPost.wait_chat == chat)
+    post = db.scalars(select(ChannelPost).where(ChannelPost.status.in_(("draft", "attach")), ChannelPost.wait_chat == chat)
                       .order_by(ChannelPost.id.desc())).first()
     if not post:
         return False
+    if post.status == "attach":   # ищем картину по названию, которое прислал админ
+        found = posts.search_products(db, msg.get("text") or "")
+        if not found:
+            await tg.call("sendMessage", chat_id=chat, text="Не нашёл такую картину. Напишите иначе, например: Sopranos 23")
+            return True
+        post.wait_chat = ""
+        db.commit()
+        if len(found) == 1:
+            await _att_set(db, post, found[0].id)
+            await tg.call("sendMessage", chat_id=chat, text=f"Картина: {found[0].title} ✓ — жмите «Добавить кнопки» в сообщении выше.")
+        else:
+            await tg.call("sendMessage", chat_id=chat, text="Какая из них?", reply_markup={"inline_keyboard": [
+                [{"text": p.title + (" [постер]" if _is_poster(db, p) else ""), "callback_data": f"att:set:{post.id}:{p.id}"}] for p in found]})
+        return True
     text = posts.entities_to_markup(msg.get("text") or msg.get("caption") or "", msg.get("entities") or msg.get("caption_entities"))
     limit = posts.CAPTION_MAX if post.photo_key else posts.TEXT_MAX
     if posts.visible_len(text) > limit:
@@ -1544,6 +1563,119 @@ async def on_draft_text(db: Session, msg: dict) -> bool:
     await posts.refresh_drafts(post, get_settings(db))
     await tg.call("sendMessage", chat_id=chat, text="✅ Текст черновика обновлён — проверьте выше и жмите «Опубликовать».")
     return True
+
+
+_seen_albums: set = set()
+
+
+def _is_poster(db: Session, p: Product) -> bool:
+    t = db.get(ProductType, p.type_id)
+    return bool(t and (t.base or "canvas") == "poster")
+
+
+def _att_text(db: Session, post: ChannelPost, note: str = "") -> str:
+    prod = db.get(Product, post.product_id) if post.product_id else None
+    snippet = (post.text or "").strip().split("\n")[0][:90] or "(без текста)"
+    who = f"🖼 Картина: {prod.title}{' [постер]' if _is_poster(db, prod) else ''}" if prod else "🖼 Картину в тексте не нашёл — кнопка поведёт на всю галерею"
+    link = posts.post_link({"id": post.chat_id, "username": post.error or None}, post.message_id)
+    body = f"📢 Новый пост в канале:\n«{snippet}»\n{link}\n\n{who}"
+    return body + (f"\n\n{note}" if note else "\n\nДобавить под ним кнопки?")
+
+
+def _att_kb(post: ChannelPost) -> dict:
+    return {"inline_keyboard": [
+        [{"text": "✅ Добавить кнопки", "callback_data": f"att:add:{post.id}"}],
+        [{"text": "🔍 Другая картина", "callback_data": f"att:pick:{post.id}"},
+         {"text": "🛍 Только «Галерея»", "callback_data": f"att:app:{post.id}"}],
+        [{"text": "✖ Без кнопок", "callback_data": f"att:no:{post.id}"}]]}
+
+
+async def _att_refresh(db: Session, post: ChannelPost, note: str = ""):
+    for chat, mid in post.previews or []:
+        await tg.call("editMessageText", chat_id=chat, message_id=mid, text=_att_text(db, post, note),
+                      link_preview_options={"is_disabled": True}, reply_markup={"inline_keyboard": []} if note else _att_kb(post))
+
+
+async def _att_set(db: Session, post: ChannelPost, pid: int | None):
+    post.product_id = pid
+    post.buttons = [{"kind": "product" if pid else "app", "text": posts.DEFAULT_BTN["product" if pid else "app"]},
+                    {"kind": "manager", "text": posts.DEFAULT_BTN["manager"]}]
+    db.commit()
+    await _att_refresh(db, post)
+
+
+async def on_channel_post(db: Session, m: dict):
+    """Кент опубликовал пост сам (с премиум-эмодзи) — предлагаем админам прикрепить к нему кнопки."""
+    chat = m.get("chat") or {}
+    want = (get_settings(db).get("post_channel") or "").strip()
+    if not want or (str(chat.get("id")) != want and (chat.get("username") or "").lower() != want.lstrip("@").lower()):
+        return
+    if db.scalars(select(ChannelPost).where(ChannelPost.chat_id == str(chat["id"]), ChannelPost.message_id == m.get("message_id"))).first():
+        return   # пост, который выложил сам бот
+    text = m.get("text") or m.get("caption") or ""
+    if not (text or m.get("photo") or m.get("video") or m.get("animation")):
+        return   # служебные сообщения (закреп и т.п.)
+    admins = _draft_admins(db)
+    if m.get("media_group_id"):
+        if m["media_group_id"] in _seen_albums:
+            return
+        _seen_albums.add(m["media_group_id"])
+        for a in admins:
+            await tg.call("sendMessage", chat_id=a.telegram_id, text="📢 В канале новый пост-альбом. К альбому Telegram не даёт прикрепить кнопки — "
+                                                                      "для кнопок публикуйте пост с одним фото (или текстом).")
+        return
+    prod = posts.guess_product(db, text)
+    post = ChannelPost(status="attach", attached=True, chat_id=str(chat["id"]), message_id=m["message_id"], text=text[:300],
+                       error=chat.get("username") or "", product_id=prod.id if prod else None, sent_at=datetime.utcnow())
+    post.buttons = [{"kind": "product" if prod else "app", "text": posts.DEFAULT_BTN["product" if prod else "app"]},
+                    {"kind": "manager", "text": posts.DEFAULT_BTN["manager"]}]
+    db.add(post)
+    db.commit()
+    out = []
+    for a in admins:
+        r = await tg.call("sendMessage", chat_id=a.telegram_id, text=_att_text(db, post), reply_markup=_att_kb(post),
+                          link_preview_options={"is_disabled": True})
+        if r.get("ok"):
+            out.append([str(a.telegram_id), r["result"]["message_id"]])
+    post.previews = out
+    db.commit()
+
+
+async def on_attach_button(db: Session, cq: dict):
+    frm = cq.get("from") or {}
+    m = re.fullmatch(r"att:(add|pick|app|no|set):(\d+)(?::(\d+))?", cq.get("data") or "")
+    admin = db.scalars(select(Admin).where(Admin.telegram_id == frm.get("id"))).first() if frm.get("id") else None
+    ans = lambda t: tg.call("answerCallbackQuery", callback_query_id=cq.get("id"), text=t)
+    if not m or not admin:
+        return await ans("Нет доступа")
+    act, post = m.group(1), db.get(ChannelPost, int(m.group(2)))
+    if not post or post.status != "attach":
+        return await ans("Уже решено")
+    s = get_settings(db)
+    if act == "set":
+        await _att_set(db, post, int(m.group(3)))
+        return await ans("Картина выбрана — жмите «Добавить кнопки»")
+    if act == "pick":
+        post.wait_chat = str(frm["id"])
+        db.commit()
+        await ans("Напишите название картины")
+        return await tg.call("sendMessage", chat_id=frm["id"], text="🔍 Напишите название картины, например: Sopranos 23 или American Psycho 1")
+    if act == "no":
+        await _att_refresh(db, post, "✖ Оставили без кнопок")
+        db.delete(post)
+        db.commit()
+        return await ans("Без кнопок")
+    if act == "app":
+        post.product_id = None
+        post.buttons = [{"kind": "app", "text": posts.DEFAULT_BTN["app"]}, {"kind": "manager", "text": posts.DEFAULT_BTN["manager"]}]
+        db.commit()
+    r = await posts.attach_buttons(post, s)
+    if not r.get("ok"):
+        return await ans("Не получилось: " + (r.get("description") or "")[:150] + " — у бота есть право «Редактировать сообщения»?")
+    post.status, post.wait_chat = "sent", ""
+    db.commit()
+    await _att_refresh(db, post, "✅ Кнопки добавлены под пост")
+    await ans("✅ Кнопки добавлены")
 
 
 @app.get("/api/admin-posts")

@@ -85,7 +85,12 @@ async def send(db: Session, post: ChannelPost, settings: dict) -> bool:
 
 
 async def edit(db: Session, post: ChannelPost, settings: dict) -> dict:
-    """Правка вышедшего поста: текст (подпись) и кнопки. Фото у вышедшего поста не меняем."""
+    """Правка вышедшего поста: текст (подпись) и кнопки. Фото у вышедшего поста не меняем.
+    Пост кента (кнопки прикреплены ботом) — меняем только кнопки, его текст с премиум-эмодзи не трогаем."""
+    if post.attached:
+        r = await attach_buttons(post, settings)
+        ok = r.get("ok") or "not modified" in (r.get("description") or "")
+        return {"ok": True} if ok else {"ok": False, "error": r.get("description", "Telegram не принял правку")}
     kb = await keyboard(post, settings) or {"inline_keyboard": []}
     body = to_html(post.text)
     base = {"chat_id": post.chat_id, "message_id": post.message_id, "parse_mode": "HTML", "reply_markup": kb}
@@ -188,3 +193,59 @@ def entities_to_markup(text: str, entities: list | None) -> str:
         out.append(u16[pos * 2: off * 2].decode("utf-16-le")); out.append(m); pos = off
     out.append(u16[pos * 2:].decode("utf-16-le"))
     return "".join(out)
+
+
+# ---------- кнопки к посту, который кент опубликовал сам (с премиум-эмодзи) ----------
+
+DEFAULT_BTN = {"product": "🖼 Открыть в галерее", "app": "🛍 Открыть галерею", "manager": "💬 Написать менеджеру"}
+
+
+def _norm(t: str) -> str:
+    t = (t or "").lower().replace("ё", "е")
+    t = re.sub(r"№\s*", "№", t)
+    t = re.sub(r"\bno\.?\s*(\d)", r"№\1", t)
+    return re.sub(r"\s+", " ", t)
+
+
+def guess_product(db: Session, text: str):
+    """Какая картина в посте: самое длинное название товара, которое встречается в тексте; [POSTER] — постер."""
+    from .models import ProductType
+    t = _norm(text)
+    if not t:
+        return None
+    poster_ids = {x.id for x in db.scalars(select(ProductType)) if (x.base or "canvas") == "poster"}
+    want_poster = "poster" in t or "постер" in t
+    best = None
+    for p in db.scalars(select(Product).where(Product.is_active.is_(True))):
+        title = _norm(p.title)
+        m = re.search(re.escape(title) + r"(?!\d)", t)
+        if not m:
+            continue
+        score = (len(title), (p.type_id in poster_ids) == want_poster)
+        if not best or score > best[0]:
+            best = (score, p)
+    return best[1] if best else None
+
+
+def search_products(db: Session, q: str, limit: int = 6) -> list:
+    words = [w for w in _norm(q).replace("№", " ").split() if w]
+    if not words:
+        return []
+    out = []
+    for p in db.scalars(select(Product).where(Product.is_active.is_(True)).order_by(Product.title)):
+        title = _norm(p.title).replace("№", " ")
+        if all(w in title.split() or w in title for w in words):
+            out.append(p)
+    return out[:limit]
+
+
+def post_link(chat: dict, message_id: int) -> str:
+    if chat.get("username"):
+        return f"https://t.me/{chat['username']}/{message_id}"
+    cid = str(chat.get("id", ""))
+    return f"https://t.me/c/{cid.removeprefix('-100')}/{message_id}"
+
+
+async def attach_buttons(post: ChannelPost, settings: dict) -> dict:
+    kb = await keyboard(post, settings) or {"inline_keyboard": []}
+    return await tg.call("editMessageReplyMarkup", chat_id=post.chat_id, message_id=post.message_id, reply_markup=kb)

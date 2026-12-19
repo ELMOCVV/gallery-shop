@@ -220,3 +220,4 @@ class ChannelPost(Base):
     error: Mapped[str] = mapped_column(Text, default="")
     previews: Mapped[list] = mapped_column(JSON, default=list)       # черновик в личке админов: [[chat_id, message_id], …]
     wait_chat: Mapped[str] = mapped_column(String(32), default="")    # админ, от которого ждём новый текст
+    attached: Mapped[bool] = mapped_column(Boolean, default=False)   # пост кента, к которому бот только прикрепил кнопки
