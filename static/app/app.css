@@ -926,7 +926,7 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 
 /* ---------- скидки с таймером ---------- */
 .left { font-variant-numeric: tabular-nums; font-weight: 800; }
-.deal .timer svg, .sale-t svg, .sale-line svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.deal .timer svg, .sale-line svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .card .pic .off { position: absolute; right: 10px; top: 10px; z-index: 3; height: 22px; padding: 0 8px; border-radius: 7px; display: flex; align-items: center;
   font: 800 12px/1 Manrope, system-ui, sans-serif; color: #fff; background: #d6312b; box-shadow: 0 2px 8px rgba(214,49,43,.35); }
 .card .pic .off ~ .badge { top: 38px; }
@@ -938,16 +938,11 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 #shSale { margin: 0 18px 10px; }
 .o:not(.wide) span s { display: block; margin: 0; }
 #saleSec .deal { margin-top: 12px; }
-/* «SALE» крупным контуром на всю плашку: растягивается под любую ширину, толщина линии не меняется */
-.sale-word { position: absolute; left: 18px; top: 52px; width: calc(100% - 36px); height: 94px; max-width: 480px; z-index: 1; pointer-events: none; overflow: visible; }
+/* «SALE» контуром — занимает ровно место «1+1=3», поэтому обе плашки симметричны */
+.sale-word { display: block; flex: none; width: 100%; max-width: clamp(112px, 34.4vw, 136px); height: 34px; margin: 14px 0 6px; overflow: visible; }
 .sale-word path { fill: none; stroke: #ecc985; stroke-width: 1.7px; vector-effect: non-scaling-stroke; stroke-linejoin: miter; }
-.deal.sale .t { right: 18px; }
-.deal.sale .foot { margin-top: auto; display: flex; align-items: center; gap: 12px; }
-.deal.sale .go { margin: 0; flex: none; align-self: auto; } .deal.sale .sub { font-size: 13px; text-shadow: 0 1px 6px #0d0b09, 0 0 3px #0d0b09; max-width: 132px; }
-/* картины — за буквами, чтобы слово читалось целиком */
-.deal.sale .duo { z-index: 0; transform: scale(.86); transform-origin: 100% 62%; opacity: .92; }
-.sale-t { display: flex; align-items: center; gap: 6px; color: #ffe2a8 !important; }
+#saleBar { margin: 0 16px 14px; } #saleBar[hidden] { display: none; }
+#saleBar b { font-weight: 800; } #saleBar > b { letter-spacing: .06em; }
+#saleBar button { margin-left: auto; border: 0; background: none; color: #ffd9d3; font: inherit; padding: 10px 0; margin-block: -10px; text-decoration: underline; text-underline-offset: 3px; }
 .sum s { color: var(--muted); font-weight: 500; margin-right: 6px; }
-.op-h h1:has(+ .sale-t) { grid-row: auto; }
-.op-h:has(.sale-t) { padding-bottom: 16px; }
 .card .pic:has(.off) .kind.new { display: none; }   /* SALE важнее NEW: вдвоём с POSTER они не помещаются */
