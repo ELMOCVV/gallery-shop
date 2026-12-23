@@ -940,3 +940,5 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
 .sale-word path { fill: none; stroke: #ecc985; stroke-width: 1.7px; vector-effect: non-scaling-stroke; stroke-linejoin: miter; }
 .sale-line s { color: rgba(255,217,211,.65); font-weight: 500; margin-right: 5px; }
 .sum s { color: var(--muted); font-weight: 500; margin-right: 6px; }
+.price.stack s { display: block; margin: 0 0 3px; }
+@media (max-width: 374px) { .price.stack { font-size: 20px; } }

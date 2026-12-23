@@ -749,7 +749,7 @@ def _price_item(db: Session, types: list, raw: dict):
     if err:
         raise HTTPException(400, f"{product.title}: {err}")
     was = None
-    if not raw.get("promo"):   # в акции 1+1=3 картины идут по обычной цене: скидки не складываются
+    if not raw.get("gift"):   # подарок по акции 1+1=3 и так бесплатный; оплачиваемые картины акции — со скидкой
         st = db.get(Setting, "sale")
         now, _, _ = resolve_price(product, ptype, selection, sale_prices(st.value if st else None, product, ptype))
         if now and now < price:
@@ -858,7 +858,7 @@ def _check_bundle(db: Session, items: list):
                 or any(re.search("прем", str(x), re.I) for x in (g.get("short") or [])):
             raise HTTPException(400, f"Подарок — картина в версии Стандарт до {gift_max} грн")
     for j, g in enumerate(sorted(gifts, key=lambda x: -x["price"])):
-        if sum(1 for i in paid if i["price"] >= g["price"]) < 2 * (j + 1):
+        if sum(1 for i in paid if (i.get("was") or i["price"]) >= g["price"]) < 2 * (j + 1):   # сравниваем обычные цены, без скидки
             raise HTTPException(400, "Подарок не может быть дороже оплачиваемых картин")
     return promo
 

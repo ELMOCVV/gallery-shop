@@ -1338,7 +1338,7 @@
         ${[['', 'Все'], ['canvas', 'Картины'], ['poster', 'Постеры'], ['on', 'Выбранные']].map(([k, n]) => `<button class="btn sm ${slKind === k ? '' : 'sec'}" data-slk="${k}">${n}</button>`).join('')}
         <span style="flex:1"></span><button class="btn sm sec" id="slNone">Снять все</button></div>
       <div class="sl-grid" id="slGrid">${slCards()}</div></div>
-    <div class="sl-save"><span class="muted">Скидка не складывается с 1+1=3 и промокодами.</span><button class="btn" id="slSave">Сохранить</button></div>`;
+    <div class="sl-save"><span class="muted">Картина со скидкой может участвовать в 1+1=3 по новой цене. Промокоды на неё не действуют.</span><button class="btn" id="slSave">Сохранить</button></div>`;
   };
   afterRender.sale = () => {
     $('slEnd').onchange = e => { SL.ends_at = e.target.value ? new Date(e.target.value).toISOString() : ''; };
