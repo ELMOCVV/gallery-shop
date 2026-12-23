@@ -18,7 +18,7 @@ from .auth import (clear_session_cookie, client_ip, current_admin, find_admin, r
 from .config import BASE_DIR, BOT_TOKEN, DEV_LOGIN, MANAGER_USERNAME, PUBLIC_URL
 from .db import Base, SessionLocal, engine, get_db
 from .logic import (DEFAULT_SETTINGS, work_name, active_promos, categories, frames_list, get_settings, hit_ids, new_ids, order_counts,
-                    product_dict, resolve_price, row, type_tree)
+                    product_dict, resolve_price, row, type_tree, sale_left_ms, sale_prices)
 from .models import Admin, Category, ChannelPost, Frame, Option, OptionValue, Order, Product, ProductType, Promo, PromoCode, Setting
 from .seed import seed
 
@@ -669,9 +669,12 @@ def catalog(db: Session = Depends(get_db)):
         fresh = {pid: i for i, pid in enumerate(new_ids(full, products))}
         pop = analytics.popularity(db)
         products = sorted(products, key=lambda p: (0, fresh[p.id]) if p.id in fresh else (1, -round(pop.get(p.id, 0.0), 3), p.sort, -p.id))
+    sale = full.get("sale")
     pub = []
     for p in products:
         d = product_dict(p, tmap)
+        if on_sale := sale_prices(sale, p, tmap.get(p.type_id)):
+            d["sale"] = on_sale
         d.pop("hit", None)             # как отмечены хиты — дело админки
         d.pop("image_key", None)       # ключ чистого исходника наружу не отдаём
         d.pop("photo_keys", None)
@@ -683,6 +686,7 @@ def catalog(db: Session = Depends(get_db)):
         "frames": frames_list(db, public=True),
         "products": pub,
         "promos": active_promos(db),
+        "sale": {"left": sale_left_ms(sale)} if any("sale" in d for d in pub) else None,   # сколько мс осталось: часы телефона могут врать
         "hits": hit_ids(db, full, products),   # только порядок, без количества заказов
         "new": new_ids(settings, products),
     }
@@ -744,7 +748,13 @@ def _price_item(db: Session, types: list, raw: dict):
     price, chosen, err = resolve_price(product, ptype, selection)
     if err:
         raise HTTPException(400, f"{product.title}: {err}")
-    return {"product_id": product.id, "title": product.title, "type": ptype["name"], "price": price,
+    was = None
+    if not raw.get("promo"):   # в акции 1+1=3 картины идут по обычной цене: скидки не складываются
+        st = db.get(Setting, "sale")
+        now, _, _ = resolve_price(product, ptype, selection, sale_prices(st.value if st else None, product, ptype))
+        if now and now < price:
+            was, price = price, now
+    return {"product_id": product.id, "title": product.title, "type": ptype["name"], "price": price, "was": was,
             "poster": ptype.get("base") == "poster",
             "options": [[o["name"], v["name"]] for o, v in chosen],
             # для сообщения менеджеру: размер он знает по картине, рамка — по номеру
@@ -880,7 +890,7 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
     for n, it in enumerate(items, 1):
         # «1. Sopranos №21 — Премиум, Рамка 3 — 3000 грн»: без артикула и размера; тип — только если это не холст
         parts = ([it["type"]] if not it["type"].lower().startswith("холст") else []) + it["short"]
-        price = "подарок по акции" if it["gift"] else "индивидуальный расчёт" if it.get("ask") else f"{it['price']} {cur}"
+        price = "подарок по акции" if it["gift"] else "индивидуальный расчёт" if it.get("ask") else f"{it['price']} {cur}" + (f" (скидка, было {it['was']} {cur})" if it.get("was") else "")
         lines.append(f"{n}. {it['title']}{' — ' + ', '.join(parts) if parts else ''} — {price}")
     total = sum(i["price"] for i in items if not i["gift"])
     if promo:
@@ -892,7 +902,10 @@ async def create_order(request: Request, payload: dict = Body(...), db: Session 
             raise HTTPException(400, "Промокод не суммируется с акцией 1+1=3")
         rate_limit(f"promo-ip:{client_ip(request)}", 15, 600)
         code = promocodes.find(db, payload.get("promo_code"), lock=True)
-        disc = promocodes.discount(code, total)
+        base = sum(i["price"] for i in items if not i.get("was"))   # на картины со скидкой промокод не действует
+        if not base:
+            raise HTTPException(400, "Промокод не действует на картины со скидкой")
+        disc = promocodes.discount(code, base)
         lines.append(f"\nПромокод {code.code}{' (' + promocodes.label(code, cur) + ')' if code.kind == 'percent' else ''}: −{disc} {cur}")
         total -= disc
     ask = any(i.get("ask") for i in items)
@@ -1200,6 +1213,38 @@ def _clean(model, data: dict) -> dict:
         if v == "" and k.endswith(("_id", "_cm")):
             out[k] = None
     return out
+
+
+# ---------------- админка: скидки с таймером ----------------
+
+@app.put("/api/admin-sale")
+def save_sale(data: dict = Body(...), admin: Admin = Depends(current_admin), db: Session = Depends(get_db)):
+    try:
+        ids = sorted({int(x) for x in data.get("product_ids") or []})
+        prices = {str(k): int(v) for k, v in (data.get("prices") or {}).items() if v not in (None, "")}
+    except (TypeError, ValueError, AttributeError):
+        raise HTTPException(400, "Проверьте картины и цены")
+    for k, v in prices.items():
+        m = re.fullmatch(r"\d+:[\d-]*:(\d+)", k)
+        if not m:
+            raise HTTPException(400, "Проверьте картины и цены")
+        if not 0 < v < int(m.group(1)):
+            raise HTTPException(400, f"Цена со скидкой должна быть меньше обычной ({m.group(1)})")
+    sale = {"active": bool(data.get("active")), "ends_at": str(data.get("ends_at") or "")[:40], "product_ids": ids, "prices": prices}
+    if sale["active"]:
+        if not ids:
+            raise HTTPException(400, "Выберите хотя бы одну картину")
+        if not prices:
+            raise HTTPException(400, "Укажите хотя бы одну цену со скидкой")
+        if not sale_left_ms(sale):
+            raise HTTPException(400, "Укажите дату окончания в будущем")
+    st = db.get(Setting, "sale")
+    if st:
+        st.value = sale
+    else:
+        db.add(Setting(key="sale", value=sale))
+    db.commit()
+    return sale
 
 
 # ---------------- админка: промокоды ----------------

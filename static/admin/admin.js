@@ -1277,6 +1277,95 @@
   };
 
   // =====================================================================
+  // СКИДКИ С ТАЙМЕРОМ (плашка SALE)
+  // =====================================================================
+  // SL — черновик: на витрину уходит только по «Сохранить»
+  let SL = null, slQ = '', slKind = '';
+  const slDirty = () => SL && JSON.stringify(SL) !== SL0;
+  let SL0 = '';
+  const slLocal = iso => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : ''; };
+  const slLoad = () => {
+    const s = D.settings.sale || {}, live = new Set(D.products.map(p => p.id));
+    SL = { active: !!s.active, ends_at: s.ends_at || '', product_ids: (s.product_ids || []).filter(id => live.has(id)), prices: { ...(s.prices || {}) } };
+    SL0 = JSON.stringify(SL);
+  };
+  // группа цены — как sale_group в app/logic.py: тип, значения без размера, обычная цена
+  function slGroups() {
+    const g = {};
+    for (const p of D.products) {
+      const t = D.types.find(x => x.id === p.type_id); if (!t) continue;
+      for (const [key, was] of Object.entries(p.prices || {})) {
+        if (!(was > 0)) continue;
+        const ids = key.split('-'), pick = f => t.options.filter(o => o.affects_price && f(o)).flatMap(o => o.values).filter(v => ids.includes(String(v.id)));
+        const ver = pick(o => o.kind !== 'size'), k = `${t.id}:${ver.map(v => v.id).sort((a, b) => a - b).join('-')}:${Math.trunc(was)}`;
+        const r = g[k] = g[k] || { k, name: [t.name, ...ver.map(v => v.name)].join(' · '), sizes: new Set(), was: Math.trunc(was), ids: new Set(), sort: t.sort };
+        pick(o => o.kind === 'size').forEach(v => r.sizes.add(v.name)); r.ids.add(p.id);
+      }
+    }
+    return Object.values(g).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name) || a.was - b.was);
+  }
+  const slHas = p => { const own = slGroups().filter(g => g.ids.has(p.id)); return own.some(g => SL.prices[g.k] > 0); };
+  function slStatus() {
+    const s = D.settings.sale || {}, end = new Date(s.ends_at || 0);
+    if (!s.active) return ['off', 'Сейчас скидок на витрине нет'];
+    if (end <= new Date()) return ['off', 'Скидка закончилась, на витрине обычные цены'];
+    return ['on', `Скидка идёт до ${end.toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}, картин: ${(s.product_ids || []).length}`];
+  }
+  const slBase = p => ((D.types.find(t => t.id === p.type_id) || {}).base === 'poster' ? 'poster' : 'canvas');
+  function slCards() {
+    const q = slQ.trim().toLowerCase();
+    const list = D.products.filter(p => p.is_active !== false && (!slKind || (slKind === 'on' ? SL.product_ids.includes(p.id) : slBase(p) === slKind)) && (!q || p.title.toLowerCase().includes(q)));
+    return list.map(p => `<label class="sl-p ${SL.product_ids.includes(p.id) ? 'on' : ''}"><input type="checkbox" data-slp="${p.id}" ${SL.product_ids.includes(p.id) ? 'checked' : ''}>
+      ${p.thumb_url ? `<img src="${esc(p.thumb_url)}" alt="" loading="lazy">` : '<i></i>'}<b>${esc(p.title)}</b><span>${slBase(p) === 'poster' ? 'Постер' : 'Картина'}</span></label>`).join('') || '<p class="muted">Ничего не нашлось</p>';
+  }
+  const slCount = () => `Выбрано: ${SL.product_ids.length}`;
+  SECTIONS.sale = () => {
+    if (!slDirty()) slLoad();
+    const [st, txt] = slStatus(), cur = esc(D.settings.currency || 'грн');
+    return `<div class="head"><h2>Скидки с таймером</h2></div>
+    <p class="sl-st ${st}">${txt}</p>
+    <div class="panel"><h3>1. Когда</h3><div class="row" style="align-items:flex-end;gap:18px">
+      <label class="f">Скидка действует до<input type="datetime-local" id="slEnd" value="${slLocal(SL.ends_at)}"></label>
+      <label class="check"><input type="checkbox" id="slOn" ${SL.active ? 'checked' : ''}>Скидка включена</label></div>
+      <p class="muted" style="margin:10px 0 0">Таймер показывает дни, а в последние 24 часа — часы и минуты. Когда время выйдет, плашка пропадёт и цены вернутся сами.</p></div>
+    <div class="panel"><h3>2. Новые цены</h3>
+      <table class="t sl-t"><thead><tr><th>Что</th><th>Размеры</th><th>Сейчас, ${cur}</th><th>Со скидкой, ${cur}</th></tr></thead><tbody>
+      ${slGroups().map(g => `<tr><td data-label="Что"><b>${esc(g.name)}</b></td><td data-label="Размеры">${esc([...g.sizes].join(', ') || '—')}</td><td data-label="Сейчас">${g.was}</td>
+        <td data-label="Со скидкой"><input type="number" min="1" max="${g.was - 1}" data-slg="${g.k}" value="${SL.prices[g.k] ?? ''}" placeholder="без скидки" aria-label="Цена со скидкой: ${esc(g.name)} ${g.was}"></td></tr>`).join('')}</tbody></table>
+      <p class="muted" style="margin:10px 0 0">Пустое поле — без скидки. Цены действуют только на картины, выбранные ниже.</p></div>
+    <div class="panel"><h3>3. Какие картины <span class="pill" id="slN">${slCount()}</span></h3>
+      <div class="row" style="margin-bottom:12px"><input id="slQ" placeholder="Поиск по названию" value="${esc(slQ)}" style="max-width:260px">
+        ${[['', 'Все'], ['canvas', 'Картины'], ['poster', 'Постеры'], ['on', 'Выбранные']].map(([k, n]) => `<button class="btn sm ${slKind === k ? '' : 'sec'}" data-slk="${k}">${n}</button>`).join('')}
+        <span style="flex:1"></span><button class="btn sm sec" id="slNone">Снять все</button></div>
+      <div class="sl-grid" id="slGrid">${slCards()}</div></div>
+    <div class="sl-save"><span class="muted">Скидка не складывается с 1+1=3 и промокодами.</span><button class="btn" id="slSave">Сохранить</button></div>`;
+  };
+  afterRender.sale = () => {
+    $('slEnd').onchange = e => { SL.ends_at = e.target.value ? new Date(e.target.value).toISOString() : ''; };
+    $('slOn').onchange = e => { SL.active = e.target.checked; };
+    $('slQ').oninput = e => { slQ = e.target.value; $('slGrid').innerHTML = slCards(); };
+    document.querySelectorAll('[data-slg]').forEach(i => i.oninput = () => { if (i.value === '') delete SL.prices[i.dataset.slg]; else SL.prices[i.dataset.slg] = +i.value; });
+    document.querySelectorAll('[data-slk]').forEach(b => b.onclick = () => { slKind = b.dataset.slk;
+      document.querySelectorAll('[data-slk]').forEach(x => x.classList.toggle('sec', x !== b)); $('slGrid').innerHTML = slCards(); });
+    $('slGrid').onchange = e => {
+      const id = +e.target.dataset.slp; if (!id) return;
+      SL.product_ids = e.target.checked ? [...SL.product_ids, id] : SL.product_ids.filter(x => x !== id);
+      e.target.closest('.sl-p').classList.toggle('on', e.target.checked); $('slN').textContent = slCount();
+    };
+    $('slNone').onclick = () => { SL.product_ids = []; $('slGrid').innerHTML = slCards(); $('slN').textContent = slCount(); };
+    $('slSave').onclick = async () => {
+      const b = $('slSave');
+      const used = new Set(slGroups().map(g => g.k));   // правила для цен, которых больше нет, не храним
+      SL.prices = Object.fromEntries(Object.entries(SL.prices).filter(([k]) => used.has(k)));
+      const none = SL.active ? D.products.filter(p => SL.product_ids.includes(p.id) && !slHas(p)) : [];
+      if (none.length && !await ask(`Без скидки останутся: ${none.slice(0, 5).map(p => p.title).join(', ')}${none.length > 5 ? '…' : ''}. Для них не указана новая цена. Сохранить?`, { ok: 'Сохранить' })) return;
+      b.disabled = true;
+      try { D.settings.sale = await api('PUT', '/api/admin-sale', SL); SL = null; render(); toast('Скидки сохранены'); }
+      catch (e) { fail(e); } finally { b.disabled = false; }
+    };
+  };
+
+  // =====================================================================
   // АКЦИИ
   // =====================================================================
   SECTIONS.promos = () => `<div class="head"><h2>Акции и баннеры</h2><button class="btn" data-promonew>+ Новая акция</button></div>
