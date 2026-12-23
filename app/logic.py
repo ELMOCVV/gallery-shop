@@ -1,7 +1,7 @@
 import re
 """Сериализация и расчёт цены. Та же логика повторена в static/shared/render.js для витрины."""
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -173,8 +173,47 @@ def new_ids(settings: dict, products: list[Product]) -> list[int]:
     return [p.id for p in sorted(fresh, key=lambda p: p.created_at, reverse=True)]
 
 
-def resolve_price(product: Product, ptype: dict, selection: dict[int, int]):
-    """selection: {option_id: value_id}. Возвращает (цена | None, [(опция, значение)], ошибка)."""
+# ---------- скидки с таймером ----------
+# Настройка sale: {"active": bool, "ends_at": "2026-12-31T21:59:59Z", "product_ids": [1, 8], "prices": {"1:6:3000": 2799}}.
+# Ключ цены — «тип:значения без размера:обычная цена», поэтому правило действует на все размеры с этой ценой.
+# Обычную цену картины поменяли — правило к ней больше не подходит, и картина продаётся без скидки.
+
+def sale_left_ms(sale: dict | None) -> int:
+    """Сколько миллисекунд ещё идёт скидка; 0 — выключена или закончилась."""
+    if not isinstance(sale, dict) or not sale.get("active"):
+        return 0
+    try:
+        end = datetime.fromisoformat(str(sale.get("ends_at") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    return max(0, int((end - datetime.now(timezone.utc)).total_seconds() * 1000))
+
+
+def sale_group(ptype: dict, key: str, price) -> str:
+    ids = set(key.split("-"))
+    vals = sorted(v["id"] for o in ptype["options"] if o["affects_price"] and o["kind"] != "size"
+                  for v in o["values"] if str(v["id"]) in ids)
+    return f"{ptype['id']}:{'-'.join(map(str, vals))}:{int(price)}"
+
+
+def sale_prices(sale: dict | None, product: Product, ptype: dict | None) -> dict:
+    """Цены со скидкой для картины: {"2-6": 2799}. Пусто — скидки нет."""
+    if not ptype or not sale_left_ms(sale) or product.id not in (sale.get("product_ids") or []):
+        return {}
+    rules = sale.get("prices") or {}
+    out = {}
+    for key, was in (product.prices or {}).items():
+        now = rules.get(sale_group(ptype, key, was)) if was else None
+        if now and 0 < now < was:
+            out[key] = now
+    return out
+
+
+def resolve_price(product: Product, ptype: dict, selection: dict[int, int], prices: dict | None = None):
+    """selection: {option_id: value_id}. Возвращает (цена | None, [(опция, значение)], ошибка).
+    prices — другие цены вместо обычных (со скидкой)."""
     enabled = set(product.enabled_values or [])
     chosen_ids: set[int] = set()
     chosen = []
@@ -197,7 +236,7 @@ def resolve_price(product: Product, ptype: dict, selection: dict[int, int]):
         else:
             delta += v.get("price_delta") or 0
     key = "-".join(str(i) for i in sorted(key_ids))
-    base = (product.prices or {}).get(key)
+    base = ((product.prices or {}) if prices is None else prices).get(key)
     if not base:
         return None, chosen, "Такой вариант недоступен"
     return int(base) + delta, chosen, None

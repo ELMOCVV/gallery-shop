@@ -23,7 +23,15 @@
     },
 
     /** Цена выбранной комбинации или null, если такой вариант не продаётся */
-    price(type, product, sel) {
+    price(type, product, sel) { return Shop.priceBy(product.prices, type, product, sel); },
+
+    /** Цена по скидке для этой комбинации или null: product.sale = {"2-6": 2799} приходит, только пока скидка действует */
+    salePrice(type, product, sel) {
+      const was = Shop.price(type, product, sel), now = product.sale ? Shop.priceBy(product.sale, type, product, sel) : null;
+      return was && now && now < was ? now : null;
+    },
+
+    priceBy(prices, type, product, sel) {
       const keyIds = [];
       let delta = 0;
       for (const { option, values } of Shop.visible(type, product, sel)) {
@@ -31,7 +39,7 @@
         if (!v) return null;
         if (option.affects_price) keyIds.push(v.id); else delta += v.price_delta || 0;
       }
-      const base = (product.prices || {})[keyIds.sort((a, b) => a - b).join('-')];
+      const base = (prices || {})[keyIds.sort((a, b) => a - b).join('-')];
       return base ? Number(base) + delta : null;
     },
 

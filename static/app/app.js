@@ -60,6 +60,73 @@
   const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 10 || h >= 20) ? b : c; };
   const typeOf = p => S.data.types.find(t => t.id === p.type_id);
   const prod = id => S.data.products.find(p => p.id === +id);
+  // ---------- скидки с таймером ----------
+  // S.data.sale = {left: миллисекунд до конца}; у картин со скидкой p.sale = {ключ комбинации: новая цена}
+  const ICON_CLOCK = '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>';
+  let saleEnd = 0;
+  const wasNow = (was, now) => now ? `<s>${money(was)}</s>${money(now)}` : money(was);
+  // самый дешёвый вариант со скидкой — его цену показываем на плитке, с ним же картина открывается
+  function saleBest(p) {
+    const t = p && p.sale && typeOf(p); if (!t) return null;
+    return Shop.combos(t, p).map(c => ({ ...c, was: c.price, now: Shop.salePrice(t, p, c.sel) })).filter(c => c.now).sort((a, b) => a.now - b.now)[0] || null;
+  }
+  // подпись под ценой: у холста — версия, на которую действует скидка
+  function saleNote(p, best) {
+    const t = typeOf(p), o = t.options.find(x => x.kind === 'choice' && best.sel[x.id] != null);
+    return o ? `версия ${(o.values.find(v => v.id === best.sel[o.id]) || {}).name}` : t.name.toLowerCase();
+  }
+  // сколько осталось: больше суток — только дни, последние 24 часа — живой отсчёт (скидки и 1+1=3)
+  const pad2 = n => String(n).padStart(2, '0');
+  function leftText(till) {
+    const ms = till - Date.now();
+    if (ms > 864e5) { const d = Math.ceil(ms / 864e5); return `Ещё ${d} ${plural(d, 'день', 'дня', 'дней')}`; }
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return `${pad2(Math.floor(s / 3600))}:${pad2(Math.floor(s / 60) % 60)}:${pad2(s % 60)}`;
+  }
+  const leftHtml = (till = saleEnd) => `<b class="left" data-till="${till}">${leftText(till)}</b>`;
+  const bundleEnd = () => { const pr = bundle(); return pr && pr.ends_at ? new Date(pr.ends_at + 'T23:59:59').getTime() : 0; };
+  setInterval(() => {
+    if (!S.data) return;
+    if (saleEnd && Date.now() >= saleEnd) { dropSale(); refreshSale(); }
+    if (bundleEnd() && Date.now() > bundleEnd()) { S.data.promos = S.data.promos.filter(p => p.kind !== 'bundle3'); cleanCart(); renderHome(); renderCart(); }
+    document.querySelectorAll('.left').forEach(el => { const t = leftText(+el.dataset.till); if (el.textContent !== t) el.textContent = t; });
+  }, 1000);
+  function startSale() {
+    if (!S.data.sale || !(S.data.sale.left > 0)) return dropSale();
+    saleEnd = Date.now() + S.data.sale.left;
+  }
+  function dropSale() { saleEnd = 0; S.data.sale = null; S.data.products.forEach(p => { delete p.sale; }); }
+  // время вышло, пока человек в витрине: везде возвращаем обычные цены
+  function refreshSale() {
+    if (flip && flip.sale) closeCat();
+    renderHome(); renderGrid(); renderCart();
+    if (S.product && !$('product').hidden) { updatePrice(); if (C.open != null) renderOpts(); }
+  }
+  const saleList = () => S.data.products.map(p => ({ p, best: saleBest(p) })).filter(r => r.best);
+  // «SALE» во всю плашку — контуром (Oswald SemiBold, переведён в кривые: у обводки текста видны лишние линии внутри букв)
+  const SALE_WORD = '<svg class="sale-word" viewBox="-1 -1 238 102" preserveAspectRatio="none" role="img" aria-label="SALE"><path d="M28.4 101.4Q19.1 101.4 13 98Q6.8 94.6 3.6 87.7Q0.5 80.9 0 70.2L17.5 67.3Q17.8 73.5 18.8 77.6Q19.9 81.7 22 83.8Q24.2 85.8 27.4 85.8Q31.4 85.8 32.8 83.3Q34.2 80.9 34.2 77.7Q34.2 71.4 31.2 67.1Q28.1 62.8 23.2 58.5L12.8 49.5Q7.3 44.8 3.8 38.9Q0.2 33 0.2 24.3Q0.2 12 7.5 5.4Q14.7 -1.2 27.3 -1.2Q34.8 -1.2 39.6 1.2Q44.4 3.7 47.1 7.8Q49.8 12 50.8 16.9Q51.9 21.7 52.1 26.5L34.7 29.1Q34.4 24.6 33.9 21.1Q33.3 17.7 31.7 15.7Q30 13.7 26.7 13.7Q23.1 13.7 21.4 16.4Q19.6 19 19.6 22.2Q19.6 27.5 22 30.9Q24.4 34.3 28.6 38L38.8 46.9Q45.1 52.3 49.6 59.3Q54.1 66.3 54.1 76.5Q54.1 83.6 50.9 89.3Q47.7 94.9 41.9 98.1Q36.2 101.4 28.4 101.4ZM65.1 100 84.5 0H107L126.3 100H107.4L103.8 78H88L84.2 100ZM89.9 65.6H101.9L95.8 25.2ZM137.3 100V0H157.7V86.2H181.1V100ZM192.1 100V0H235.7V14.1H212.5V40.6H230.4V54.8H212.5V86.2H236V100Z"/></svg>';
+  // плашка на главной — такая же, как у 1+1=3; по нажатию — все картины со скидкой
+  function renderSale() {
+    const list = saleList(), a = list.find(r => baseOf(r.p) === 'canvas'), b = list.find(r => baseOf(r.p) === 'poster');
+    const two = [...new Set([a, b, ...list].filter(r => r && r.p.thumb_url))].slice(0, 2);   // картина и постер, если есть оба
+    $('saleSec').hidden = !list.length;
+    $('saleSec').innerHTML = list.length ? `<div class="deal sale press" id="saleCard" data-sale data-in>
+      <div class="duo">${two.map((r, i) => `<div class="p p${i + 1}">${canvasFor(r.p)}</div>`).join('')}</div>
+      <div class="gift-tag">СКИДКИ</div>${SALE_WORD}
+      <div class="t"><div class="timer">${ICON_CLOCK}${leftHtml()}</div>
+        <div class="foot"><button class="go">Смотреть</button><div class="sub">${esc(saleWhat(list))}</div></div></div></div>` : '';
+  }
+  function saleWhat(list) {
+    const c = list.find(r => baseOf(r.p) === 'canvas'), p = list.some(r => baseOf(r.p) === 'poster');
+    const v = c && saleNote(c.p, c.best).replace(/^версия /, '');
+    return c && p ? `Картины ${v} и постеры` : c ? `Картины ${v}` : 'Постеры';
+  }
+  function salePage() {
+    const list = saleList().map(r => r.p);
+    return `<div class="op-h"><button class="cp-back press" data-cpback aria-label="Назад">${ICON_BACK}</button>
+        <h1>Скидки</h1><p class="sale-t">${ICON_CLOCK}${leftHtml()}</p></div>
+      <div class="grid">${list.map((p, i) => saleTile(p, i, mixed(list))).join('')}</div>`;
+  }
   const bundle = () => S.data.promos.find(p => p.kind === 'bundle3');
 
   // ---------- «Назад» в Telegram и блокировка прокрутки ----------
@@ -82,7 +149,7 @@
     const price = Shop.price(t, p, it.sel || {});
     if (!price) return null;
     const names = Shop.visible(t, p, it.sel).map(({ option, values }) => (values.find(v => v.id === it.sel[option.id]) || {}).name).filter(Boolean);
-    return { p, t, price, names, poster: (t.base || 'canvas') === 'poster' };
+    return { p, t, price, sale: Shop.salePrice(t, p, it.sel || {}), names, poster: (t.base || 'canvas') === 'poster' };
   }
   function cleanCart() {
     const ok = cart.filter(it => itemInfo(it));
@@ -130,6 +197,7 @@
     $('shopLogo').alt = st.shop_name || 'Галерея';
     $('shopTag').textContent = st.tagline || '';
     document.title = st.shop_name || 'Галерея';
+    startSale();
     cleanCart(); updateDot();
     renderHome(); renderCats(); renderGrid();
     checkAdmin();
@@ -192,19 +260,21 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
   const tileInner = (p, extra = '', price = null, kind = false) => `<div class="pic${p.image_h > p.image_w * 1.05 ? ' tall-art' : ''}">${extra}${tags(p, kind)}
       ${badgesOf(p).length ? `<span class="badge">${badgesOf(p).map(esc).join(' · ')}</span>` : ''}${p.thumb_url ? canvasFor(p) : ''}<div class="gl"></div></div>
       <div class="t">${esc(p.title)}</div><div class="p">${price ?? priceLine(p)}</div>`;
+  // метка SALE и новая цена — только на странице скидок (с плашки); в каталоге картины выглядят как обычно
+  const saleTile = (p, i, kind) => {
+    const b = saleBest(p);
+    const from = new Set(Object.values(p.sale)).size > 1 ? '<small>от</small> ' : '';
+    return `<button class="card press" data-open="${p.id}" style="--i:${Math.min(i, 12)}">
+    ${tileInner(p, '<span class="off">SALE</span>', `${from}${wasNow(b.was, b.now)}<em>${esc(saleNote(p, b))}</em>`, kind)}</button>`;
+  };
   const card = (p, i = 0, extra = '', kind = false) => `<button class="card press" data-open="${p.id}" style="--i:${Math.min(i, 12)}">
     ${tileInner(p, extra, null, kind)}</button>`;
 
   // ---------- главная ----------
   function renderHome() {
-    renderDeal(); renderBanners(); renderHits(); renderBento();
+    renderDeal(); renderBanners(); renderSale(); renderHits(); renderBento();
     observe($('v-home'));
     reveal();
-  }
-  function daysLeft(ends) {
-    if (!ends) return '';
-    const d = Math.ceil((new Date(ends + 'T23:59:59') - new Date()) / 864e5);
-    return d <= 1 ? 'Последний день' : `Ещё ${d} ${plural(d, 'день', 'дня', 'дней')}`;
   }
   function renderDeal() {
     const pr = bundle();
@@ -213,7 +283,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
     const fixed = [pr.pic1_id, pr.pic2_id].map(prod).filter(p => p && p.thumb_url);
     const pool = [...fixed, ...S.data.hits.map(prod), ...S.data.products].filter(p => p && p.thumb_url && p.min_price);
     const two = [...new Set(pool)].slice(0, 2);
-    const left = daysLeft(pr.ends_at);
+    const left = bundleEnd() ? leftHtml(bundleEnd()) : '';
     $('deal').innerHTML = `<div class="deal press" id="dealCard" data-in>
       <div class="duo">${two.map((p, i) => `<div class="p p${i + 1}">${canvasFor(p)}</div>`).join('')}</div>
       ${two.length ? `<div class="gift-tag"><svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="5" rx="1"/><path d="M5 13v8h14v-8M12 8v13M12 8C10 4 6.5 4.5 7 7c.3 1.4 3 1 5 1Zm0 0c2-4 5.5-3.5 5-1-.3 1.4-3 1-5 1Z"/></svg>ПОДАРОК</div>` : ''}
@@ -363,17 +433,17 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
   function openOther(tile) {
     if (flip) return;
     haptic.tap();
-    const isOther = 'other' in tile.dataset;
+    const isOther = 'other' in tile.dataset, isSale = 'sale' in tile.dataset;
     const el = document.createElement('div');
     el.className = 'flip flat sheetup';
     Object.assign(el.style, { left: '0px', top: '0px', width: innerWidth + 'px', height: innerHeight + 'px' });
     el.innerHTML = `<div class="flip-in"><div class="face back"></div></div>`;
-    const back = el.querySelector('.back'); back.innerHTML = isOther ? otherPage() : catPage(catInfo(tile.dataset.cat));
-    AN.ev(isOther ? 'other' : 'cat', isOther ? {} : { c: +tile.dataset.cat });
+    const back = el.querySelector('.back'); back.innerHTML = isSale ? salePage() : isOther ? otherPage() : catPage(catInfo(tile.dataset.cat));
+    if (isSale) AN.ev('promo', { v: 'Скидки' }); else AN.ev(isOther ? 'other' : 'cat', isOther ? {} : { c: +tile.dataset.cat });
     document.body.appendChild(el);
     lock();
     el.animate([{ opacity: 0, transform: 'translateY(40px)' }, { opacity: 1, transform: 'none' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    flip = { el, tile, back, catId: isOther ? null : tile.dataset.cat, sub: null, light: true };
+    flip = { el, tile, back, sale: isSale, catId: isOther || isSale ? null : tile.dataset.cat, sub: null, light: true };
     observe(back);
     pushBack(closeCat);
   }
@@ -393,6 +463,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
     el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(40px)' }], { duration: 220, easing: 'ease-in', fill: 'forwards' })
       .onfinish = () => { el.remove(); unlock(); flip = null; };
   }
+  $('saleSec').onclick = e => { const c = e.target.closest('#saleCard'); if (c) openOther(c); };
   $('bento').onclick = e => { const t = e.target.closest('.tile'); if (t) openCat(t); };
   document.addEventListener('click', e => {
     if (!flip) return;
@@ -769,11 +840,11 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
   const visOpts = () => Shop.visible(typeOf(S.product), S.product, S.sel);
   const missingOpt = () => visOpts().find(({ option }) => S.sel[option.id] == null);
   // цена, даже пока рамка не выбрана (рамка на цену не влияет)
-  function priceNow() {
+  function priceNow(fn = Shop.price) {
     const t = typeOf(S.product); if (!t) return null;
     const sel = { ...S.sel };
     for (const { option, values } of Shop.visible(t, S.product, sel)) if (sel[option.id] == null) sel[option.id] = values[0].id;
-    return Shop.price(t, S.product, sel);
+    return fn(t, S.product, sel);
   }
   function sizeInfo() {
     const vis = visOpts(), so = vis.find(x => kindOf(x.option) === 'size');
@@ -863,6 +934,12 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
     const t = typeOf(p);
     const init = t ? Shop.initial(t, p) : null;
     S.sel = init ? init.sel : {};
+    // со страницы скидок картина открывается сразу на варианте со скидкой; рамку Премиума человек выбирает сам
+    const sb = mode === 'cart' && flip && flip.sale && saleBest(p);
+    if (sb && !Shop.salePrice(t, p, S.sel)) {
+      S.sel = { ...sb.sel };
+      for (const { option } of Shop.visible(t, p, S.sel)) if (option.visible_if_value_id) delete S.sel[option.id];
+    }
     // подарок — только Стандарт (без Премиума и рамки): берём самый дешёвый вариант, версию не даём менять
     $('pTitle').textContent = p.title;
     $('buyBtn').textContent = mode === 'pick' ? 'Выбрать для акции' : mode === 'gift' ? 'Забрать в подарок' : 'В корзину';
@@ -904,20 +981,22 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
     $('titleSize').innerHTML = btns ? '' : szHtml;
   }
   function updatePrice() {
-    const price = priceNow(), miss = missingOpt();
+    const price = priceNow(), miss = missingOpt(), sale = S.mode === 'cart' ? priceNow(Shop.salePrice) : null;
     let ok = !!price && !miss, note = '';
     if (S.mode === 'gift' && price) {
       ok = ok && price <= pk.cap;
       $('pPrice').innerHTML = price <= pk.cap ? `<s>${money(price)}</s>${money(0)}` : money(price);
       if (price > pk.cap) note = `Подарок — любая картина до ${money(giftMax())}`;
-    } else $('pPrice').textContent = price ? money(price) : '—';
+    } else $('pPrice').innerHTML = price ? wasNow(price, sale) : '—';
+    $('pSale').hidden = !sale;
+    $('pSale').innerHTML = sale ? `<span>Скидка</span><i>${ICON_CLOCK}${leftHtml()}</i>` : '';
     if (miss && !note) note = `Выберите: ${kindOf(miss.option) === 'frame' ? 'рамку' : miss.option.name.toLowerCase()}`;
     $('pNote').textContent = note;
     $('buyBtn').disabled = !ok;
   }
 
   // нижний лист с вариантами одной опции
-  function priceWith(o, v) { const t = typeOf(S.product); const n = Shop.nearest(t, S.product, { ...S.sel, [o.id]: v.id }, { [o.id]: v.id }); return n ? n.price : null; }
+  function priceWith(o, v) { const t = typeOf(S.product); const n = Shop.nearest(t, S.product, { ...S.sel, [o.id]: v.id }, { [o.id]: v.id }); return n ? { price: n.price, sale: S.mode === 'cart' ? Shop.salePrice(t, S.product, n.sel) : null } : {}; }
   // мягкая смена картинки: старый кадр плавно растворяется поверх нового, камера не двигается
   function snapshot() {
     const src = $('mock'); let c = $('mockFade');
@@ -960,12 +1039,16 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
     $('shTitle').innerHTML = `${esc(k === 'frame' ? 'Рамка' : o.name)}<small>${esc(cur ? (k === 'frame' ? shortName(cur) : cur.name) : '')}</small>`;
     $('shSize').textContent = sizeInfo() ? 'Размер ' + sizeInfo() : '';
     $('opts').classList.toggle('two', k === 'choice');
+    let onSale = false;
     $('opts').innerHTML = values.map(v => {
-      const pr = priceWith(o, v), wide = k === 'choice';
-      const prTxt = !pr ? 'недоступно' : k === 'frame' ? '' : S.mode === 'gift' ? (pr <= pk.cap ? `<s>${money(pr)}</s>${money(0)}` : `${money(pr)} · дороже`) : money(pr);
+      const { price: pr = null, sale } = priceWith(o, v), wide = k === 'choice';
+      const prTxt = !pr ? 'недоступно' : k === 'frame' ? '' : S.mode === 'gift' ? (pr <= pk.cap ? `<s>${money(pr)}</s>${money(0)}` : `${money(pr)} · дороже`) : wasNow(pr, sale);
+      if (sale && prTxt) onSale = true;
       return `<button class="o ${wide ? 'wide' : ''} ${cur && cur.id === v.id ? 'on' : ''}" data-v="${v.id}" ${pr ? '' : 'disabled'}>
         ${swatch(o, v)}<b>${esc(k === 'size' ? v.name + ' см' : k === 'frame' ? shortName(v) : v.name)}</b>${prTxt ? `<span>${prTxt}</span>` : ''}</button>`;
     }).join('');
+    $('shSale').hidden = !onSale;
+    $('shSale').innerHTML = onSale ? `<span>Скидка</span><i>${ICON_CLOCK}${leftHtml()}</i>` : '';
     // описания версий — не в карточках, а по кнопке «Различия версий»: карточки остаются компактными
     const desc = k === 'choice' && values.some(v => v.description);
     $('optInfo').innerHTML = desc ? `<button class="info-btn" data-info-opt="${o.id}"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Различия версий</button>` : '';
@@ -1269,19 +1352,24 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
   // промокод: проверен сервером при вводе и ещё раз при оформлении; с акцией 1+1=3 не складывается
   let code = store.get(CODE_KEY);
   const codeOff = () => { const B = cartBundle(); return !!(B && !B.none); };
+  // скидка с таймером не складывается ни с 1+1=3 (картины акции идут по обычной цене), ни с промокодом (он — только на картины без скидки)
+  const saleOf = (info, i, B) => (info && info.sale && !(B && !B.none && B.idx.includes(i)) ? info.sale : null);
+  const codeBase = () => { const B = cartBundle(); return cart.reduce((a, it, i) => { const f = itemInfo(it); return a + (f && !saleOf(f, i, B) ? f.price : 0); }, 0); };
   const codeDisc = sum => !code ? 0 : code.kind === 'percent' ? Math.floor(sum * code.value / 100) : Math.min(code.value, sum);
   function codeBlock() {
     if (!code) return `<div class="pcode"><input id="pcIn" placeholder="Промокод" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="30">
         <button class="press" id="pcApply">Применить</button></div><div class="pcerr" id="pcErr"></div>`;
     return `<div class="pcode on${codeOff() ? ' off' : ''}"><span class="pct"><b>${esc(code.code)}</b><em>${esc(code.label)}</em></span>
         <button class="press" id="pcDel">Убрать</button></div>
-      ${codeOff() ? '<div class="pcerr show">Промокод не суммируется с акцией 1+1=3 — сейчас действует акция</div>' : ''}`;
+      ${codeOff() ? '<div class="pcerr show">Промокод не суммируется с акцией 1+1=3 — сейчас действует акция</div>' : !codeBase() ? '<div class="pcerr show">Промокод не действует на картины со скидкой</div>' : ''}`;
   }
   function cartTail() {
     const pr = bundle(), rows = cart.map(it => ({ it, info: itemInfo(it) })).filter(r => r.info);
     const B = cartBundle();
     const full = rows.reduce((a, r) => a + r.info.price, 0), disc = B && !B.none ? B.price : 0, asks = rows.filter(r => r.info.ask).length;
-    const cdisc = disc ? 0 : codeDisc(full);
+    const cdisc = disc ? 0 : codeDisc(codeBase());
+    const sdisc = cart.reduce((a, it, i) => { const f = itemInfo(it), s = saleOf(f, i, B); return a + (s ? f.price - s : 0); }, 0);
+    const saleOff = disc && B.idx.some(i => (itemInfo(cart[i]) || {}).sale);   // скидка была, но сработала акция 1+1=3
     // уже две картины в заказе, а акция действует — вместо подсказки кнопка «выберите подарок»
     const paid = giftPair();
     const more = B && !B.none && B.n % 3 === 2;   // ещё одна картина — и она тоже в подарок
@@ -1301,10 +1389,11 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
     const block = promoBlock !== null ? (posters ? `<div class="gnote"><b>${esc(pr.title)}</b><span>${PN}</span></div>` : '') + promoBlock
       : `<button class="hint press" data-act="pick"><b>${esc(pr.title)}</b><div>${esc(pr.text || 'Выберите две картины — третья в подарок')}${posters ? `<br><em class="pn">${PN}</em>` : ''}</div></button>`;
     return block + codeBlock() +
-      `<div class="sum"><div><span>Картины, ${rows.length} шт.</span><span>${money(full)}</span></div>
+      `<div class="sum"><div><span>Картины, ${rows.length} шт.</span><span>${wasNow(full, sdisc ? full - sdisc : null)}</span></div>
         ${disc ? `<div class="ds"><span>Акция ${esc(pr ? pr.title : '')}</span><span>−${money(disc)}</span></div>` : ''}
         ${cdisc ? `<div class="ds"><span>Промокод ${esc(code.code)}</span><span>−${money(cdisc)}</span></div>` : ''}
-        <div class="tot"><span>Итого</span><span>${money(full - disc - cdisc)}</span></div>
+        <div class="tot"><span>Итого</span><span>${money(full - disc - sdisc - cdisc)}</span></div>
+        ${saleOff ? '<div class="ds ask"><span>Скидки не суммируются с акцией 1+1=3 — действует акция</span></div>' : ''}
         ${asks ? `<div class="ds ask"><span>«Ваша картина» своего размера</span><span>индивидуальный расчёт</span></div>` : ''}</div>
       <button class="buy wide press" id="sendOrder">Оформить заказ</button>`;
   }
@@ -1321,7 +1410,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
     box.innerHTML = `<div id="cartRows">${rows.map(({ it, i, info }) => `<div class="row" data-i="${i}" style="--i:${i}">
         <button class="th" ${info.custom ? 'data-custom' : `data-open="${info.p.id}"`}>${info.custom ? `<canvas data-cu='${esc(JSON.stringify(it.custom))}'></canvas>` : info.p.thumb_url ? canvasFor(info.p, it.sel) : ''}</button>
         <div class="in"><b>${esc(info.p.title)}${gifts.includes(i) ? '<span class="gtag">ПОДАРОК</span>' : ''}</b><span>${esc([info.t.name, ...info.names].join(' · '))}</span></div>
-        <div class="pr">${info.ask ? '<small>индивид.<br>расчёт</small>' : gifts.includes(i) ? `<s>${money(info.price)}</s>${money(0)}` : money(info.price)}</div>
+        <div class="pr">${info.ask ? '<small>индивид.<br>расчёт</small>' : gifts.includes(i) ? `<s>${money(info.price)}</s>${money(0)}` : wasNow(info.price, saleOf(info, i, B))}</div>
         <button class="x" data-rm aria-label="Убрать">${ICON_X}</button></div>`).join('')}</div><div id="cartTail">${cartTail()}</div>`;
     observe(box);
   }
@@ -1375,7 +1464,7 @@ const badgesOf = p => (p.badges || []).filter(b => !/^\s*(хит|новинка)
       const d = await API.order({ init_data: tg ? tg.initData : '', items: (() => { const B = cartBundle(), on = B && !B.none;
         return cart.map((i, n) => ({ ...(i.custom ? { custom: { ...i.custom, names: cuNames(i.custom), price: cuPriceOf(i.custom) } } : { product_id: i.product_id, selection: i.sel }),
           promo: !!(on && B.idx.includes(n)), gift: !!(on && B.gifts.includes(n)) })); })(),
-        promo_code: code && !codeOff() ? code.code : '' });
+        promo_code: code && !codeOff() && codeBase() ? code.code : '' });
       haptic.ok();
       AN.ev('order', { n: cart.length }); AN.send();
       // сразу в чат с менеджером: сообщение с заказом уже написано
