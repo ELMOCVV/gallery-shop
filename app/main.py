@@ -1638,9 +1638,9 @@ def _att_kb(post: ChannelPost) -> dict:
     rows = []
     if has:
         rows.append([{"text": "🖼 Картина + 💬 Менеджер", "callback_data": f"att:p:{i}:pm"}])
-    rows.append([{"text": "🛍 Вся витрина + 💬 Менеджер", "callback_data": f"att:p:{i}:am"}])
+    rows.append([{"text": "Открыть + 💬 Менеджер", "callback_data": f"att:p:{i}:am"}])
     rows.append(([{"text": "🖼 Только картина", "callback_data": f"att:p:{i}:p"}] if has else [])
-                + [{"text": "🛍 Только витрина", "callback_data": f"att:p:{i}:a"}])
+                + [{"text": "Только «Открыть»", "callback_data": f"att:p:{i}:a"}])
     rows.append([{"text": "💬 Только менеджер", "callback_data": f"att:p:{i}:m"}])
     rows.append([{"text": "🔍 Другая картина", "callback_data": f"att:pick:{i}"},
                  {"text": "✖ Без кнопок", "callback_data": f"att:no:{i}"}])
@@ -1748,7 +1748,7 @@ async def on_attach_button(db: Session, cq: dict):
         return await ans("Не получилось: " + (r.get("description") or "")[:150] + " — у бота есть право «Редактировать сообщения»?")
     post.status, post.wait_chat = "sent", ""
     db.commit()
-    names = {"product": "🖼 Картина", "app": "🛍 Витрина", "manager": "💬 Менеджер"}
+    names = {"product": "🖼 Картина", "app": "Открыть", "manager": "💬 Менеджер"}
     await _att_refresh(db, post, "✅ Кнопки под постом: " + " + ".join(names[k] for k in kinds), _att_done_kb(post))
     await ans("✅ Готово")
 
