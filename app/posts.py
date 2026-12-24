@@ -197,7 +197,7 @@ def entities_to_markup(text: str, entities: list | None) -> str:
 
 # ---------- кнопки к посту, который кент опубликовал сам (с премиум-эмодзи) ----------
 
-DEFAULT_BTN = {"product": "🖼 Открыть в галерее", "app": "🛍 Открыть", "manager": "💬 Написать менеджеру"}
+DEFAULT_BTN = {"product": "🖼 Открыть в галерее", "app": "Открыть", "manager": "💬 Написать менеджеру"}
 
 
 def _norm(t: str) -> str:
