@@ -426,5 +426,8 @@ input[type=datetime-local] { border: 1px solid var(--line); border-radius: 9px; 
 .sl-p input { position: absolute; left: 14px; top: 14px; width: 20px; height: 20px; accent-color: var(--acc); }
 .sl-p img, .sl-p i { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: #ece7de; display: block; }
 .sl-p b { font-size: 13px; line-height: 1.25; margin-top: 4px; } .sl-p span { font-size: 12px; color: var(--muted); }
+.sl-pics { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.sl-pic { display: flex; align-items: center; gap: 12px; } .sl-pic .f { flex: 1; min-width: 0; } .sl-pic select { width: 100%; }
+.sl-pic i { flex: none; width: 60px; height: 60px; border-radius: 10px; background: #ece7de center/cover; box-shadow: inset 0 0 0 1px var(--line); }
 .sl-save { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; background: var(--bg); z-index: 3; }
 @media (max-width: 760px) { .sl-grid { grid-template-columns: 1fr 1fr; max-height: none; } }

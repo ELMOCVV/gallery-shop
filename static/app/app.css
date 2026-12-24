@@ -931,13 +931,9 @@ img, canvas { -webkit-touch-callout: none; -webkit-user-drag: none; user-drag: n
   color: #ffd9d3; background: rgba(224,72,58,.16); box-shadow: inset 0 0 0 1px rgba(240,96,80,.45); }
 .sale-line[hidden] { display: none; }
 .sale-line i { display: flex; align-items: center; gap: 6px; font-style: normal; color: #fff; white-space: nowrap; }
-#shSale { margin: 0 18px 10px; }
+#shSale { margin: 10px 18px 4px; }
 .o:not(.wide) span s { display: block; margin: 0; }
 #saleSec .deal { margin-top: 12px; }
-/* «SALE» контуром лежит в той же строке, что «1+1=3» (.big11): текст под ней начинается на той же высоте */
-.sale-word { background: none; animation: none; height: 1em; width: 2.95em; max-width: 100%; }
-.sale-word svg { display: block; width: 100%; height: .76em; position: relative; top: .11em; overflow: visible; }
-.sale-word path { fill: none; stroke: #ecc985; stroke-width: 1.7px; vector-effect: non-scaling-stroke; stroke-linejoin: miter; }
 .sale-line s { color: rgba(255,217,211,.65); font-weight: 500; margin-right: 5px; }
 .sum s { color: var(--muted); font-weight: 500; margin-right: 6px; }
 .price.stack s { display: block; margin: 0 0 3px; }
