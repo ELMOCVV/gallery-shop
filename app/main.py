@@ -686,7 +686,7 @@ def catalog(db: Session = Depends(get_db)):
         "frames": frames_list(db, public=True),
         "products": pub,
         "promos": active_promos(db),
-        "sale": {"left": sale_left_ms(sale)} if any("sale" in d for d in pub) else None,   # сколько мс осталось: часы телефона могут врать
+        "sale": {"left": sale_left_ms(sale), "pics": sale.get("pics") or []} if any("sale" in d for d in pub) else None,   # сколько мс осталось: часы телефона могут врать
         "hits": hit_ids(db, full, products),   # только порядок, без количества заказов
         "new": new_ids(settings, products),
     }
@@ -1222,6 +1222,7 @@ def save_sale(data: dict = Body(...), admin: Admin = Depends(current_admin), db:
     try:
         ids = sorted({int(x) for x in data.get("product_ids") or []})
         prices = {str(k): int(v) for k, v in (data.get("prices") or {}).items() if v not in (None, "")}
+        pics = [int(x) if x else None for x in list(data.get("pics") or [])[:2]]   # картины на плашке; пусто — подберутся сами
     except (TypeError, ValueError, AttributeError):
         raise HTTPException(400, "Проверьте картины и цены")
     for k, v in prices.items():
@@ -1230,7 +1231,7 @@ def save_sale(data: dict = Body(...), admin: Admin = Depends(current_admin), db:
             raise HTTPException(400, "Проверьте картины и цены")
         if not 0 < v < int(m.group(1)):
             raise HTTPException(400, f"Цена со скидкой должна быть меньше обычной ({m.group(1)})")
-    sale = {"active": bool(data.get("active")), "ends_at": str(data.get("ends_at") or "")[:40], "product_ids": ids, "prices": prices}
+    sale = {"active": bool(data.get("active")), "ends_at": str(data.get("ends_at") or "")[:40], "product_ids": ids, "prices": prices, "pics": pics}
     if sale["active"]:
         if not ids:
             raise HTTPException(400, "Выберите хотя бы одну картину")

@@ -1286,7 +1286,8 @@
   const slLocal = iso => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16) : ''; };
   const slLoad = () => {
     const s = D.settings.sale || {}, live = new Set(D.products.map(p => p.id));
-    SL = { active: !!s.active, ends_at: s.ends_at || '', product_ids: (s.product_ids || []).filter(id => live.has(id)), prices: { ...(s.prices || {}) } };
+    SL = { active: !!s.active, ends_at: s.ends_at || '', product_ids: (s.product_ids || []).filter(id => live.has(id)), prices: { ...(s.prices || {}) },
+      pics: [0, 1].map(i => live.has((s.pics || [])[i]) ? s.pics[i] : null) };
     SL0 = JSON.stringify(SL);
   };
   // группа цены — как sale_group в app/logic.py: тип, значения без размера, обычная цена
@@ -1318,6 +1319,11 @@
     return list.map(p => `<label class="sl-p ${SL.product_ids.includes(p.id) ? 'on' : ''}"><input type="checkbox" data-slp="${p.id}" ${SL.product_ids.includes(p.id) ? 'checked' : ''}>
       ${p.thumb_url ? `<img src="${esc(p.thumb_url)}" alt="" loading="lazy">` : '<i></i>'}<b>${esc(p.title)}</b><span>${slBase(p) === 'poster' ? 'Постер' : 'Картина'}</span></label>`).join('') || '<p class="muted">Ничего не нашлось</p>';
   }
+  // картины на плашке SALE: можно любые, как у 1+1=3
+  const slThumb = id => { const p = D.products.find(x => x.id === id); return p && p.thumb_url ? `url('${p.thumb_url}')` : 'none'; };
+  const slPic = i => `<div class="sl-pic"><i data-slt="${i}" style="background-image:${slThumb(SL.pics[i])}"></i>
+    <label class="f">Картина ${i + 1} на плашке<select data-slpic="${i}">${opt('', '— сама: из тех, что на скидке —', SL.pics[i] ?? '')}${D.products.filter(p => p.is_active !== false || p.id === SL.pics[i])
+      .map(p => opt(p.id, p.title + (slBase(p) === 'poster' ? ' · постер' : ''), SL.pics[i])).join('')}</select></label></div>`;
   const slCount = () => `Выбрано: ${SL.product_ids.length}`;
   SECTIONS.sale = () => {
     if (!slDirty()) slLoad();
@@ -1338,6 +1344,8 @@
         ${[['', 'Все'], ['canvas', 'Картины'], ['poster', 'Постеры'], ['on', 'Выбранные']].map(([k, n]) => `<button class="btn sm ${slKind === k ? '' : 'sec'}" data-slk="${k}">${n}</button>`).join('')}
         <span style="flex:1"></span><button class="btn sm sec" id="slNone">Снять все</button></div>
       <div class="sl-grid" id="slGrid">${slCards()}</div></div>
+    <div class="panel"><h3>4. Плашка SALE на главной</h3><div class="sl-pics">${slPic(0)}${slPic(1)}</div>
+      <p class="muted" style="margin:10px 0 0">Можно поставить любые картины и постеры. Это только вид плашки: скидка действует на картины из пункта 3.</p></div>
     <div class="sl-save"><span class="muted">Картина со скидкой может участвовать в 1+1=3 по новой цене. Промокоды на неё не действуют.</span><button class="btn" id="slSave">Сохранить</button></div>`;
   };
   afterRender.sale = () => {
@@ -1352,6 +1360,10 @@
       SL.product_ids = e.target.checked ? [...SL.product_ids, id] : SL.product_ids.filter(x => x !== id);
       e.target.closest('.sl-p').classList.toggle('on', e.target.checked); $('slN').textContent = slCount();
     };
+    document.querySelectorAll('[data-slpic]').forEach(el => el.onchange = () => {
+      const i = +el.dataset.slpic; SL.pics[i] = +el.value || null;
+      document.querySelector(`[data-slt="${i}"]`).style.backgroundImage = slThumb(SL.pics[i]);
+    });
     $('slNone').onclick = () => { SL.product_ids = []; $('slGrid').innerHTML = slCards(); $('slN').textContent = slCount(); };
     $('slSave').onclick = async () => {
       const b = $('slSave');

@@ -92,18 +92,20 @@
     renderHome(); renderGrid(); renderCart();
     if (S.product && !$('product').hidden) { updatePrice(); if (C.open != null) renderOpts(); }
   }
-  // «SALE» контуром — на месте и в размере «1+1=3» (Archivo ExtraBold в кривых: у обводки текста видны лишние линии внутри букв)
-  const SALE_WORD = '<svg viewBox="0 0 383 100" preserveAspectRatio="none" role="img" aria-label="SALE"><path d="M46 101.7Q36.5 101.7 28.2 100.1Q19.9 98.4 13.6 94.6Q7.3 90.8 3.6 84.6Q0 78.5 0 69.4V68.1Q0 67.4 0.1 67H25.3Q25.3 67.4 25.3 68Q25.2 68.7 25.2 69.1Q25.2 73.8 27.6 76.6Q30 79.5 34.4 80.7Q38.7 82 44.5 82Q47.7 82 50.5 81.7Q53.3 81.4 55.5 80.6Q57.6 79.9 59.3 78.8Q61 77.7 61.8 76.2Q62.6 74.7 62.6 72.6Q62.6 69.3 60 67.1Q57.5 64.9 53.2 63.5Q48.9 62 43.5 60.7Q38.1 59.4 32.3 57.9Q26.5 56.5 21.1 54.3Q15.7 52.1 11.4 48.8Q7.1 45.4 4.6 40.4Q2 35.4 2 28.2Q2 20.4 5.4 14.6Q8.7 8.9 14.6 5.2Q20.5 1.6 28.2 -0.1Q36 -1.7 44.7 -1.7Q53.3 -1.7 60.8 0Q68.3 1.7 74.1 5.5Q79.9 9.2 83.2 14.8Q86.5 20.4 86.6 28.2V30H61.6V29Q61.6 25.6 59.8 23.1Q57.9 20.5 54.3 19Q50.7 17.5 45.3 17.5Q39.9 17.5 36.2 18.5Q32.5 19.5 30.5 21.4Q28.5 23.3 28.5 25.9Q28.5 29.1 31.1 31.1Q33.6 33.2 38 34.6Q42.4 36.1 47.7 37.3Q53.1 38.6 58.9 40Q64.6 41.3 70 43.4Q75.4 45.6 79.8 48.8Q84.1 52.1 86.7 56.9Q89.2 61.7 89.2 68.6Q89.2 80.5 83.6 87.8Q78 95.1 68.2 98.4Q58.4 101.7 46 101.7ZM98.2 100 135.8 0H167.1L204.6 100H176.8L170.9 82.7H131L125 100ZM137.2 63.2H164.5L157.3 42.1Q156.7 40.5 155.9 38.1Q155.1 35.7 154.3 33Q153.5 30.3 152.8 27.5Q152.1 24.7 151.4 22.7H150.3Q149.8 25.5 148.7 29L146.6 36Q145.4 39.4 144.5 42.1ZM213.6 100V0H239.7V78.6H290.5V100ZM299.5 100V0H382V20.4H325.5V39.2H374.9V59.1H325.5V79.6H383V100Z"/></svg>';
   // плашка на главной — такая же, как у 1+1=3; по нажатию — обычный каталог; скидка видна внутри картины, при выборе версии
   function renderSale() {
     const list = S.data.products.filter(p => p.sale), a = list.find(p => baseOf(p) === 'canvas'), b = list.find(p => baseOf(p) === 'poster');
-    const two = [...new Set([a, b, ...list].filter(p => p && p.thumb_url))].slice(0, 2);   // картина и постер, если есть оба
+    // выбранные в админке; пустое место занимает картина со скидкой (по возможности — картина и постер)
+    const picks = (S.data.sale && S.data.sale.pics || []).map(prod).map(p => p && p.thumb_url ? p : null);
+    if (picks[1] === picks[0]) picks[1] = null;
+    const auto = [...new Set([a, b, ...list])].filter(p => p && p.thumb_url && !picks.includes(p));
+    const two = [picks[0] || auto.shift(), picks[1] || auto.shift()].filter(Boolean);
     $('saleSec').hidden = !list.length;
     $('saleSec').innerHTML = list.length ? `<div class="deal sale press" id="saleCard" data-in>
       <div class="duo">${two.map((p, i) => `<div class="p p${i + 1}">${canvasFor(p)}</div>`).join('')}</div>
       <div class="gift-tag">${ICON_SALE}СКИДКИ</div>
       <div class="t"><div class="timer">${ICON_CLOCK}${leftHtml()}</div>
-        <div class="big11 sale-word">${SALE_WORD}</div><div class="sub">Распродажа картин и постеров</div>
+        <div class="big11">SALE</div><div class="sub">Распродажа картин и постеров</div>
         <button class="go">Выбрать</button></div></div>` : '';
   }
   const bundle = () => S.data.promos.find(p => p.kind === 'bundle3');
