@@ -1640,7 +1640,7 @@ def _att_kb(post: ChannelPost) -> dict:
         rows.append([{"text": "🖼 Картина + 💬 Менеджер", "callback_data": f"att:p:{i}:pm"}])
     rows.append([{"text": "Открыть + 💬 Менеджер", "callback_data": f"att:p:{i}:am"}])
     rows.append(([{"text": "🖼 Только картина", "callback_data": f"att:p:{i}:p"}] if has else [])
-                + [{"text": "Только «Открыть»", "callback_data": f"att:p:{i}:a"}])
+                + [{"text": "Только Открыть", "callback_data": f"att:p:{i}:a"}])
     rows.append([{"text": "💬 Только менеджер", "callback_data": f"att:p:{i}:m"}])
     rows.append([{"text": "🔍 Другая картина", "callback_data": f"att:pick:{i}"},
                  {"text": "✖ Без кнопок", "callback_data": f"att:no:{i}"}])
